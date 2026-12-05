@@ -16,8 +16,10 @@ interface HeaderBarProps {
   updateVersion?: string | null;
   updateInProgress?: boolean;
   cloneInProgress?: boolean;
+  unreadNotifications?: number;
   onOpenUpdateModal?: () => void;
   onToggleCloneModal?: () => void;
+  onToggleNotifications?: () => void;
   onSelectRepo: (val: string) => void;
   onRefresh: () => void;
   onToggleSettings: () => void;
@@ -39,8 +41,10 @@ export function HeaderBar({
   updateVersion,
   updateInProgress = false,
   cloneInProgress = false,
+  unreadNotifications = 0,
   onOpenUpdateModal,
   onToggleCloneModal,
+  onToggleNotifications,
   onSelectRepo,
   onRefresh,
   onToggleSettings,
@@ -79,6 +83,20 @@ export function HeaderBar({
             title="Clone repository"
           >
             {cloneInProgress ? 'Cloning...' : 'Clone'}
+          </button>
+        )}
+        {onToggleNotifications && (
+          <button
+            type="button"
+            className={`gw-btn${unreadNotifications > 0 ? ' gw-btn-primary' : ''}`}
+            onClick={onToggleNotifications}
+            title={
+              unreadNotifications > 0
+                ? `Team Notifications (${unreadNotifications} unread)`
+                : 'Team Notifications'
+            }
+          >
+            🔔{unreadNotifications > 0 ? ` ${unreadNotifications}` : ''}
           </button>
         )}
         <button className="gw-btn" onClick={onRefresh} disabled={busy}>

@@ -22,6 +22,8 @@ interface BranchPanelProps {
   onPull: () => void;
   onPullBoth: () => void;
   onPush: () => void;
+  onPushAndNotify?: () => void;
+  onNotify?: () => void;
   onMergeDirToggle: () => void;
   onMergeTargetChange: (branch: string) => void;
   onIntegrationModeChange: (mode: IntegrationMode) => void;
@@ -45,6 +47,8 @@ export function BranchPanel({
   onPull,
   onPullBoth,
   onPush,
+  onPushAndNotify,
+  onNotify,
   onMergeDirToggle,
   onMergeTargetChange,
   onIntegrationModeChange,
@@ -152,6 +156,28 @@ export function BranchPanel({
                 ? `Push ↑${status.ahead}`
                 : 'Push'}
         </button>
+        {hasRemote && onPushAndNotify && (
+          <button
+            type="button"
+            className="gw-btn"
+            disabled={busy}
+            onClick={onPushAndNotify}
+            title="Push branch and notify teammates"
+          >
+            Push &amp; Notify
+          </button>
+        )}
+        {hasRemote && isPublished && onNotify && (
+          <button
+            type="button"
+            className="gw-btn"
+            disabled={busy}
+            onClick={onNotify}
+            title="Notify teammates about this pushed branch"
+          >
+            Notify
+          </button>
+        )}
         {diverged && (
           <span
             className="gw-badge gw-badge-warn"

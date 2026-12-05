@@ -15,6 +15,7 @@ pub mod fs_routes;
 pub mod git_routes;
 pub mod graph_routes;
 pub mod integrate_routes;
+pub mod notifications;
 pub mod routes;
 pub mod self_update;
 pub mod update_routes;

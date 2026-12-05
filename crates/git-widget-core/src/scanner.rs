@@ -40,6 +40,20 @@ pub struct ScannerConfig {
     pub update_repo: Option<String>,
     #[serde(default)]
     pub last_clone_dir: Option<String>,
+    #[serde(default)]
+    pub email_aliases: Vec<String>,
+    #[serde(default = "default_notification_ref_namespace")]
+    pub notification_ref_namespace: String,
+    #[serde(default = "default_notifications_enabled")]
+    pub notifications_enabled: bool,
+}
+
+fn default_notification_ref_namespace() -> String {
+    crate::notifications::DEFAULT_REF_NAMESPACE.to_string()
+}
+
+fn default_notifications_enabled() -> bool {
+    true
 }
 
 impl Default for ScannerConfig {
@@ -52,6 +66,9 @@ impl Default for ScannerConfig {
             integration_mode: IntegrationMode::default(),
             update_repo: None,
             last_clone_dir: None,
+            email_aliases: Vec::new(),
+            notification_ref_namespace: default_notification_ref_namespace(),
+            notifications_enabled: default_notifications_enabled(),
         }
     }
 }

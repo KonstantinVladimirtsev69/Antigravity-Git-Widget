@@ -32,6 +32,13 @@ export function SettingsPanel({
   const [rootsText, setRootsText] = useState(config.roots.join('\n'));
   const [depth, setDepth] = useState(String(config.max_depth));
   const [updateRepo, setUpdateRepo] = useState(config.update_repo ?? '');
+  const [emailAliasesText, setEmailAliasesText] = useState((config.email_aliases ?? []).join('\n'));
+  const [refNamespace, setRefNamespace] = useState(
+    config.notification_ref_namespace || 'refs/git-widget',
+  );
+  const [notificationsEnabled, setNotificationsEnabled] = useState(
+    config.notifications_enabled ?? true,
+  );
   const [newRepoPath, setNewRepoPath] = useState('');
 
   const versionLabel = normalizeVersion(currentVersion || updateInfo?.current_version) || '0.1.0';
@@ -43,11 +50,18 @@ export function SettingsPanel({
       .map((s) => s.trim())
       .filter(Boolean);
     const max_depth = Math.max(1, Math.min(6, Number(depth) || 3));
+    const email_aliases = emailAliasesText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
     onSave({
       ...config,
       roots,
       max_depth,
       update_repo: updateRepo.trim() || null,
+      email_aliases,
+      notification_ref_namespace: refNamespace,
+      notifications_enabled: notificationsEnabled,
     });
   };
 
@@ -69,6 +83,39 @@ export function SettingsPanel({
           onChange={(e) => setUpdateRepo(e.target.value)}
         />
       </div>
+      <div style={{ borderTop: '1px solid var(--gw-border)', paddingTop: 6 }} className="gw-stack">
+        <div style={{ fontWeight: 600 }}>Team Notifications</div>
+        <label className="gw-row" style={{ fontSize: 12, cursor: 'pointer', gap: 6 }}>
+          <input
+            type="checkbox"
+            checked={notificationsEnabled}
+            onChange={(e) => setNotificationsEnabled(e.target.checked)}
+          />
+          <span>Enable background polling</span>
+        </label>
+        <div className="gw-stack" style={{ gap: 4 }}>
+          <span className="gw-muted">Email aliases (one per line):</span>
+          <textarea
+            className="gw-textarea"
+            rows={2}
+            placeholder="work@company.com"
+            value={emailAliasesText}
+            onChange={(e) => setEmailAliasesText(e.target.value)}
+          />
+        </div>
+        <div className="gw-row">
+          <span className="gw-muted">Ref namespace:</span>
+          <select
+            className="gw-input"
+            value={refNamespace}
+            onChange={(e) => setRefNamespace(e.target.value)}
+          >
+            <option value="refs/git-widget">refs/git-widget (default)</option>
+            <option value="refs/notes/git-widget">refs/notes/git-widget (fallback)</option>
+          </select>
+        </div>
+      </div>
+
       <div className="gw-row">
         <span className="gw-muted">Depth:</span>
         <input

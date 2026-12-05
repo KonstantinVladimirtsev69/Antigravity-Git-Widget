@@ -147,6 +147,7 @@ fn make_state(ui_token: Option<&str>) -> Arc<AppState> {
             integration_mode: IntegrationMode::Merge,
             update_repo: None,
             last_clone_dir: None,
+            ..ScannerConfig::default()
         })),
         serve_port: Some(41234),
         port_file: None,
@@ -158,6 +159,7 @@ fn make_state(ui_token: Option<&str>) -> Arc<AppState> {
             true,
         )),
         clone: Arc::new(CloneManager::new_for_tests()),
+        notifications: Arc::new(git_widget_sidecar::notifications::NotificationManager::new()),
     })
 }
 

@@ -14,6 +14,8 @@ import { StashPanel } from './StashPanel';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import { useClone } from './hooks/useClone';
 import { useIntegrationFlow } from './hooks/useIntegrationFlow';
+import { useNotificationActions } from './hooks/useNotificationActions';
+import { useNotifications } from './hooks/useNotifications';
 import { MODE_STORAGE_KEY, VALID_MODES, useRepoData } from './hooks/useRepoData';
 import { IS_T3_HOST, deliverPromptToHost } from './utils/hostBridge';
 
@@ -37,13 +39,15 @@ export default function App() {
   const [error, setError] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [showRemoteForm, setShowRemoteForm] = useState(false);
+  const [notifyMode, setNotifyMode] = useState<'push_and_notify' | 'notify' | null>(null);
 
   const clearMessages = useCallback(() => { setNotice(''); setError(''); }, []);
 
   const updater = useAppUpdater();
   const onCloneSuccessRef = useRef<(targetPath: string) => void>(() => {});
   const clone = useClone((targetPath) => onCloneSuccessRef.current(targetPath));
-  const data = useRepoData(busy, showSettings || showRemoteForm || updater.modalOpen || clone.modalOpen, setError, clearMessages);
+  const data = useRepoData(busy, showSettings || showRemoteForm || updater.modalOpen || clone.modalOpen || notifyMode !== null, setError, clearMessages);
+  const notifications = useNotifications(data.selectedRepo);
   onCloneSuccessRef.current = (targetPath: string) => {
     data.addAdHocRepo(targetPath);
     const parent = parentDirOf(targetPath);
@@ -107,6 +111,13 @@ export default function App() {
     });
   };
 
+  const { handleSubmitNotify, handleFetchAndCheckoutNotification } = useNotificationActions({
+    selectedRepo, status, selectedRemote: data.selectedRemote, notifyMode,
+    setBusy, setNotice, setAutoMatched: data.setAutoMatched, setSelectedRepo: data.setSelectedRepo,
+    activeRepoRef: data.activeRepoRef, refreshRepoData: data.refreshRepoData,
+    refreshNotifications: notifications.refresh, runSimple: flow.runSimple, setDirtyPrompt: flow.setDirtyPrompt,
+  });
+
   return (
     <div className="gw-stack">
       <HeaderBar
@@ -122,8 +133,10 @@ export default function App() {
         updateVersion={updater.availableVersion}
         updateInProgress={updater.isInstalling}
         cloneInProgress={Boolean(clone.status?.in_progress)}
+        unreadNotifications={notifications.snapshot.unread_count}
         onOpenUpdateModal={updater.openModal}
         onToggleCloneModal={() => (clone.modalOpen ? clone.closeModal() : clone.openModal())}
+        onToggleNotifications={() => notifications.setModalOpen((v) => !v)}
         onSelectRepo={(val) => { data.setAutoMatched(false); data.setSelectedRepo(val); }}
         onRefresh={() => void data.refreshRepoData(selectedRepo)}
         onToggleSettings={() => setShowSettings((v) => !v)}
@@ -135,6 +148,10 @@ export default function App() {
       <AppModals
         updater={updater}
         clone={clone}
+        notifications={notifications}
+        notifyMode={notifyMode}
+        currentBranch={status?.branch ?? ''}
+        selectedRemote={data.selectedRemote}
         showSettings={showSettings}
         showRemoteForm={showRemoteForm}
         selectedRepo={selectedRepo}
@@ -142,6 +159,9 @@ export default function App() {
         repos={data.repos}
         config={data.config}
         busy={busy}
+        onCloseNotify={() => setNotifyMode(null)}
+        onSubmitNotify={handleSubmitNotify}
+        onFetchAndCheckoutNotification={handleFetchAndCheckoutNotification}
         onCloseSettings={() => setShowSettings(false)}
         onOpenUpdateFromSettings={() => { setShowSettings(false); updater.openModal(); }}
         onCloseRemote={() => setShowRemoteForm(false)}
@@ -207,6 +227,8 @@ export default function App() {
             onPull={() => void flow.executeGuarded('pull', data.selectedRemote || null, { mode: 'fail_if_dirty' })}
             onPullBoth={() => void flow.handlePullBoth()}
             onPush={() => void flow.handlePushClick(() => setShowRemoteForm(true))}
+            onPushAndNotify={() => setNotifyMode('push_and_notify')}
+            onNotify={() => setNotifyMode('notify')}
             onMergeDirToggle={() => flow.setMergeDir((d) => (d === 'current_into_target' ? 'into_current' : 'current_into_target'))}
             onMergeTargetChange={data.setMergeTarget} onIntegrationModeChange={flow.handleIntegrationModeChange}
             onIntegrate={() => void flow.handleIntegrateClick()}

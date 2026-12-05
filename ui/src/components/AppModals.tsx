@@ -1,13 +1,20 @@
 import type { useAppUpdater } from '../hooks/useAppUpdater';
 import type { useClone } from '../hooks/useClone';
+import type { useNotifications } from '../hooks/useNotifications';
 import { RemoteModal, SettingsPanel } from '../Modals';
-import type { RepoInfo, ScannerConfig } from '../types';
+import type { NotificationItem, RepoInfo, ScannerConfig } from '../types';
 import { CloneModal } from './CloneModal';
+import { NotificationsModal } from './NotificationsModal';
+import { NotifyModal } from './NotifyModal';
 import { UpdateModal } from './UpdateModal';
 
 interface AppModalsProps {
   updater: ReturnType<typeof useAppUpdater>;
   clone: ReturnType<typeof useClone>;
+  notifications: ReturnType<typeof useNotifications>;
+  notifyMode: 'push_and_notify' | 'notify' | null;
+  currentBranch: string;
+  selectedRemote: string;
   showSettings: boolean;
   showRemoteForm: boolean;
   selectedRepo: string;
@@ -15,6 +22,9 @@ interface AppModalsProps {
   repos: RepoInfo[];
   config: ScannerConfig;
   busy: boolean;
+  onCloseNotify: () => void;
+  onSubmitNotify: (recipients: string[], message: string) => Promise<void>;
+  onFetchAndCheckoutNotification: (item: NotificationItem) => Promise<void>;
   onCloseSettings: () => void;
   onOpenUpdateFromSettings: () => void;
   onCloseRemote: () => void;
@@ -35,6 +45,10 @@ interface AppModalsProps {
 export function AppModals({
   updater,
   clone,
+  notifications,
+  notifyMode,
+  currentBranch,
+  selectedRemote,
   showSettings,
   showRemoteForm,
   selectedRepo,
@@ -42,6 +56,9 @@ export function AppModals({
   repos,
   config,
   busy,
+  onCloseNotify,
+  onSubmitNotify,
+  onFetchAndCheckoutNotification,
   onCloseSettings,
   onOpenUpdateFromSettings,
   onCloseRemote,
@@ -80,6 +97,32 @@ export function AppModals({
           onReset={clone.reset}
           onClose={clone.closeModal}
           onClearError={() => clone.setFormError('')}
+        />
+      )}
+
+      {notifications.modalOpen && (
+        <NotificationsModal
+          snapshot={notifications.snapshot}
+          polling={notifications.polling}
+          busyId={notifications.busyId}
+          onRefresh={() => void notifications.pollNow()}
+          onMarkSeen={(r, id) => void notifications.markSeen(r, id)}
+          onMarkDone={notifications.markDone}
+          onDeletePing={notifications.deletePing}
+          onFetchAndCheckout={onFetchAndCheckoutNotification}
+          onClose={() => notifications.setModalOpen(false)}
+        />
+      )}
+
+      {notifyMode && selectedRepo && currentBranch && (
+        <NotifyModal
+          mode={notifyMode}
+          repo={selectedRepo}
+          branch={currentBranch}
+          remote={selectedRemote || undefined}
+          busy={busy}
+          onSubmit={onSubmitNotify}
+          onClose={onCloseNotify}
         />
       )}
 

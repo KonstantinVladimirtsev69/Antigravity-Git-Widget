@@ -13,6 +13,7 @@ pub mod github_oauth;
 pub mod github_prs;
 pub mod graph;
 pub mod integrate;
+pub mod notifications;
 pub mod ops;
 pub mod remote_focus;
 pub mod safety;
