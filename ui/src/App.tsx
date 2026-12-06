@@ -14,6 +14,8 @@ import { StashPanel } from './StashPanel';
 import { useAppUpdater } from './hooks/useAppUpdater';
 import { useClone } from './hooks/useClone';
 import { useIntegrationFlow } from './hooks/useIntegrationFlow';
+import { useNotificationActions } from './hooks/useNotificationActions';
+import { useNotifications } from './hooks/useNotifications';
 import { MODE_STORAGE_KEY, VALID_MODES, useRepoData } from './hooks/useRepoData';
 import { IS_T3_HOST, deliverPromptToHost } from './utils/hostBridge';
 
@@ -37,13 +39,15 @@ export default function App() {
   const [error, setError] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [showRemoteForm, setShowRemoteForm] = useState(false);
+  const [showNotifyModal, setShowNotifyModal] = useState(false);
 
   const clearMessages = useCallback(() => { setNotice(''); setError(''); }, []);
 
   const updater = useAppUpdater();
   const onCloneSuccessRef = useRef<(targetPath: string) => void>(() => {});
   const clone = useClone((targetPath) => onCloneSuccessRef.current(targetPath));
-  const data = useRepoData(busy, showSettings || showRemoteForm || updater.modalOpen || clone.modalOpen, setError, clearMessages);
+  const data = useRepoData(busy, showSettings || showRemoteForm || updater.modalOpen || clone.modalOpen || showNotifyModal, setError, clearMessages);
+  const notifications = useNotifications(data.selectedRepo);
   onCloneSuccessRef.current = (targetPath: string) => {
     data.addAdHocRepo(targetPath);
     const parent = parentDirOf(targetPath);
@@ -107,23 +111,24 @@ export default function App() {
     });
   };
 
+  const { handleSubmitNotify, handleFetchAndCheckoutNotification } = useNotificationActions({
+    selectedRepo, status, selectedRemote: data.selectedRemote,
+    setBusy, setNotice, setAutoMatched: data.setAutoMatched, setSelectedRepo: data.setSelectedRepo,
+    setTab: data.setTab, activeRepoRef: data.activeRepoRef, refreshRepoData: data.refreshRepoData,
+    refreshNotifications: notifications.refresh, runSimple: flow.runSimple, setDirtyPrompt: flow.setDirtyPrompt,
+  });
+
   return (
     <div className="gw-stack">
       <HeaderBar
-        selectedRepo={selectedRepo}
-        repoOptions={data.repoOptions}
-        status={status}
-        selectedRemote={data.selectedRemote}
-        githubUrl={data.graphData?.github_url ?? null}
-        autoMatched={data.autoMatched}
-        tab={data.tab}
-        diffCount={diffCount}
-        busy={busy}
-        updateVersion={updater.availableVersion}
-        updateInProgress={updater.isInstalling}
-        cloneInProgress={Boolean(clone.status?.in_progress)}
+        selectedRepo={selectedRepo} repoOptions={data.repoOptions} status={status}
+        selectedRemote={data.selectedRemote} githubUrl={data.graphData?.github_url ?? null}
+        tab={data.tab} diffCount={diffCount} busy={busy} updateVersion={updater.availableVersion}
+        updateInProgress={updater.isInstalling} cloneInProgress={Boolean(clone.status?.in_progress)}
+        unreadNotifications={notifications.snapshot.unread_count}
         onOpenUpdateModal={updater.openModal}
         onToggleCloneModal={() => (clone.modalOpen ? clone.closeModal() : clone.openModal())}
+        onToggleNotifications={() => notifications.setModalOpen((v) => !v)}
         onSelectRepo={(val) => { data.setAutoMatched(false); data.setSelectedRepo(val); }}
         onRefresh={() => void data.refreshRepoData(selectedRepo)}
         onToggleSettings={() => setShowSettings((v) => !v)}
@@ -133,19 +138,16 @@ export default function App() {
       />
 
       <AppModals
-        updater={updater}
-        clone={clone}
-        showSettings={showSettings}
-        showRemoteForm={showRemoteForm}
-        selectedRepo={selectedRepo}
-        existingRemotes={status?.remotes ?? []}
-        repos={data.repos}
-        config={data.config}
-        busy={busy}
+        updater={updater} clone={clone} notifications={notifications} showNotifyModal={showNotifyModal}
+        currentBranch={status?.branch ?? ''} isPublished={status?.upstream != null} ahead={status?.ahead ?? 0}
+        showSettings={showSettings} showRemoteForm={showRemoteForm}
+        selectedRepo={selectedRepo} existingRemotes={status?.remotes ?? []} repos={data.repos}
+        config={data.config} busy={busy}
+        onOpenNotify={() => setShowNotifyModal(true)} onCloseNotify={() => setShowNotifyModal(false)}
+        onSubmitNotify={handleSubmitNotify} onFetchAndCheckoutNotification={handleFetchAndCheckoutNotification}
         onCloseSettings={() => setShowSettings(false)}
         onOpenUpdateFromSettings={() => { setShowSettings(false); updater.openModal(); }}
-        onCloseRemote={() => setShowRemoteForm(false)}
-        onError={setError}
+        onCloseRemote={() => setShowRemoteForm(false)} onError={setError}
         onInitRepo={async (path) => {
           if (!(await flow.runSimple(() => api.initRepo(path)))) return false;
           const res = await api.getRepos();
@@ -157,12 +159,18 @@ export default function App() {
         onSaveConfig={async (cfg) => {
           setBusy(true);
           try {
-            const prevRepo = data.config.update_repo ?? null;
+            const prev = data.config;
             const res = await api.saveConfig(cfg);
             data.setRepos(res.repos);
             data.setConfig(res.config);
             setShowSettings(false);
-            if (prevRepo !== (res.config.update_repo ?? null)) void updater.checkForUpdates();
+            if ((prev.update_repo ?? null) !== (res.config.update_repo ?? null)) void updater.checkForUpdates();
+            const notifChanged =
+              prev.notifications_enabled !== res.config.notifications_enabled ||
+              prev.notification_ref_namespace !== res.config.notification_ref_namespace ||
+              JSON.stringify(prev.email_aliases) !== JSON.stringify(res.config.email_aliases) ||
+              JSON.stringify(prev.roots) !== JSON.stringify(res.config.roots);
+            if (notifChanged) void notifications.pollNow();
           } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
         }}
         onAuthChanged={async () => { data.setConfig((await api.getRepos()).config); }}
@@ -207,6 +215,7 @@ export default function App() {
             onPull={() => void flow.executeGuarded('pull', data.selectedRemote || null, { mode: 'fail_if_dirty' })}
             onPullBoth={() => void flow.handlePullBoth()}
             onPush={() => void flow.handlePushClick(() => setShowRemoteForm(true))}
+            onNotify={() => setShowNotifyModal(true)}
             onMergeDirToggle={() => flow.setMergeDir((d) => (d === 'current_into_target' ? 'into_current' : 'current_into_target'))}
             onMergeTargetChange={data.setMergeTarget} onIntegrationModeChange={flow.handleIntegrationModeChange}
             onIntegrate={() => void flow.handleIntegrateClick()}

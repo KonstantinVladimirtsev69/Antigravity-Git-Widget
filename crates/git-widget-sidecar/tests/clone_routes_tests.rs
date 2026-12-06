@@ -64,11 +64,13 @@ fn make_state(ui_token: Option<&str>) -> Arc<AppState> {
         config: Arc::new(RwLock::new(ScannerConfig {
             roots: vec![], max_depth: 1, github_token: None, github_oauth_client_id: None,
             integration_mode: IntegrationMode::Merge, update_repo: None, last_clone_dir: None,
+            ..ScannerConfig::default()
         })),
         serve_port: Some(41234),
         port_file: None,
         update: Arc::new(UpdateManager::new_for_tests("http://127.0.0.1:0", vec![], None, None, true)),
         clone: Arc::new(CloneManager::new_for_tests()),
+        notifications: Arc::new(git_widget_sidecar::notifications::NotificationManager::new()),
     })
 }
 
@@ -232,6 +234,7 @@ async fn clone_preserves_last_clone_dir_and_config_save_keeps_it() {
     let base_cfg = ScannerConfig {
         roots: vec![], max_depth: 2, github_token: None, github_oauth_client_id: None,
         integration_mode: IntegrationMode::Merge, update_repo: None, last_clone_dir: Some(r"D:\Work".into()),
+        ..ScannerConfig::default()
     };
     let pub_val = serde_json::to_value(PublicScannerConfig::from(&base_cfg)).unwrap();
     assert_eq!(pub_val["last_clone_dir"].as_str(), Some(r"D:\Work"));

@@ -9,15 +9,16 @@ interface HeaderBarProps {
   status: RepoStatus | null;
   selectedRemote: string;
   githubUrl?: string | null;
-  autoMatched: boolean;
   tab: 'flow' | 'diff';
   diffCount: number;
   busy: boolean;
   updateVersion?: string | null;
   updateInProgress?: boolean;
   cloneInProgress?: boolean;
+  unreadNotifications?: number;
   onOpenUpdateModal?: () => void;
   onToggleCloneModal?: () => void;
+  onToggleNotifications?: () => void;
   onSelectRepo: (val: string) => void;
   onRefresh: () => void;
   onToggleSettings: () => void;
@@ -32,15 +33,16 @@ export function HeaderBar({
   status,
   selectedRemote,
   githubUrl,
-  autoMatched,
   tab,
   diffCount,
   busy,
   updateVersion,
   updateInProgress = false,
   cloneInProgress = false,
+  unreadNotifications = 0,
   onOpenUpdateModal,
   onToggleCloneModal,
+  onToggleNotifications,
   onSelectRepo,
   onRefresh,
   onToggleSettings,
@@ -53,13 +55,15 @@ export function HeaderBar({
   return (
     <>
       <div className="gw-row">
-        <Picker
-          value={selectedRepo}
-          options={repoOptions}
-          searchable
-          placeholder="Select repository..."
-          onChange={onSelectRepo}
-        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Picker
+            value={selectedRepo}
+            options={repoOptions}
+            searchable
+            placeholder="Select repository..."
+            onChange={onSelectRepo}
+          />
+        </div>
         {(badgeVersion || updateInProgress) && onOpenUpdateModal && (
           <button
             type="button"
@@ -81,10 +85,42 @@ export function HeaderBar({
             {cloneInProgress ? 'Cloning...' : 'Clone'}
           </button>
         )}
-        <button className="gw-btn" onClick={onRefresh} disabled={busy}>
+        {onToggleNotifications && (
+          <button
+            type="button"
+            className={`gw-btn${unreadNotifications > 0 ? ' gw-btn-primary' : ''}`}
+            onClick={onToggleNotifications}
+            title={
+              unreadNotifications > 0
+                ? `Team Notifications (${unreadNotifications} unread)`
+                : 'Team Notifications'
+            }
+            aria-label={
+              unreadNotifications > 0
+                ? `Team Notifications (${unreadNotifications} unread)`
+                : 'Team Notifications'
+            }
+          >
+            🔔{unreadNotifications > 0 ? ` ${unreadNotifications}` : ''}
+          </button>
+        )}
+        <button
+          type="button"
+          className="gw-btn"
+          onClick={onRefresh}
+          disabled={busy}
+          title="Refresh repository status"
+          aria-label="Refresh repository status"
+        >
           ↻
         </button>
-        <button className="gw-btn" onClick={onToggleSettings}>
+        <button
+          type="button"
+          className="gw-btn"
+          onClick={onToggleSettings}
+          title="Settings"
+          aria-label="Settings"
+        >
           ⚙
         </button>
       </div>
@@ -123,20 +159,11 @@ export function HeaderBar({
         </div>
       )}
 
-      {status &&
-        (status.ahead > 0 || status.behind > 0 || status.is_dirty || status.is_merging || autoMatched) && (
-          <div className="gw-between">
-            <div className="gw-row" style={{ flexWrap: 'wrap' }}>
-              {status.ahead > 0 && <span className="gw-badge gw-badge-ok">↑{status.ahead}</span>}
-              {status.behind > 0 && <span className="gw-badge gw-badge-warn">↓{status.behind}</span>}
-              {status.is_dirty && (
-                <span className="gw-badge gw-badge-warn">dirty ({status.changes.length})</span>
-              )}
-              {status.is_merging && <span className="gw-badge gw-badge-danger">CONFLICT</span>}
-            </div>
-            {autoMatched && <span className="gw-badge">Auto</span>}
-          </div>
-        )}
+      {status?.is_merging && (
+        <div className="gw-row">
+          <span className="gw-badge gw-badge-danger">CONFLICT</span>
+        </div>
+      )}
 
       <div className="gw-tabs">
         <button

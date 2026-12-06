@@ -36,6 +36,9 @@ export interface ScannerConfig {
   integration_mode?: IntegrationMode;
   update_repo?: string | null;
   last_clone_dir?: string | null;
+  email_aliases?: string[];
+  notification_ref_namespace?: string;
+  notifications_enabled?: boolean;
 }
 
 export type CloneStage =
@@ -282,3 +285,5 @@ export interface GithubDevicePollRes {
   interval?: number | null;
   message?: string | null;
 }
+
+export * from './types/notifications';

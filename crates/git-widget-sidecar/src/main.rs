@@ -39,6 +39,11 @@ use git_widget_sidecar::{
         preview_integrate_handler, pull_both_handler, save_integration_mode_handler,
         scan_sync_handler,
     },
+    notifications::{
+        ack_notification_handler, authors_handler, delete_notification_handler, focus_handler,
+        get_notifications_handler, poll_notifications_handler, send_notification_handler,
+        NotificationManager,
+    },
     routes::{self, get_repos, init_config, post_config, status_handler, AppState},
     self_update, t3_installer, t3_watch, update_routes,
 };
@@ -104,16 +109,21 @@ async fn run_server(port: u16, port_file: Option<PathBuf>, is_serve_mode: bool) 
     let listener = bind_loopback(port).await;
     let addr = listener.local_addr().expect("failed reading local_addr");
 
+    let config = init_config();
+    let notifications = Arc::new(NotificationManager::new());
+    Arc::clone(&notifications).spawn_background_poller(Arc::clone(&config));
+
     let state = Arc::new(AppState {
         ui_token: std::env::var("ANTIGRAVITY_SIDECAR_UI_TOKEN").ok(),
         agentapi_exe: std::env::var("ANTIGRAVITY_AGENTAPI_EXE").ok(),
         project_id: std::env::var("ANTIGRAVITY_PROJECT_ID").ok(),
         conversation_id: std::env::var("ANTIGRAVITY_CONVERSATION_ID").ok(),
-        config: init_config(),
+        config,
         serve_port: if is_serve_mode { Some(addr.port()) } else { None },
         port_file: port_file.clone(),
         update: Arc::new(UpdateManager::new()),
         clone: Arc::new(CloneManager::new()),
+        notifications,
     });
 
     let app = Router::new()
@@ -179,6 +189,13 @@ async fn run_server(port: u16, port_file: Option<PathBuf>, is_serve_mode: bool) 
         .route("/api/diff/unstage-file", post(unstage_file_handler))
         .route("/api/diff/discard-file", post(discard_file_handler))
         .route("/api/diff/ask-ai", post(ask_ai_handler))
+        .route("/api/notifications", get(get_notifications_handler))
+        .route("/api/notifications/poll", post(poll_notifications_handler))
+        .route("/api/notifications/authors", get(authors_handler))
+        .route("/api/notifications/send", post(send_notification_handler))
+        .route("/api/notifications/ack", post(ack_notification_handler))
+        .route("/api/notifications/delete", post(delete_notification_handler))
+        .route("/api/notifications/focus", post(focus_handler))
         .fallback(static_handler)
         .with_state(state);
 

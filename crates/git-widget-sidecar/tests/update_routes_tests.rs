@@ -175,11 +175,13 @@ fn make_state(
             integration_mode: IntegrationMode::Merge,
             update_repo: update_repo.map(ToString::to_string),
             last_clone_dir: None,
+            ..ScannerConfig::default()
         })),
         serve_port: Some(41234),
         port_file: None,
         update: Arc::new(update_mgr),
         clone: Arc::new(CloneManager::new_for_tests()),
+        notifications: Arc::new(git_widget_sidecar::notifications::NotificationManager::new()),
     })
 }
 
@@ -485,6 +487,7 @@ async fn config_validates_resets_update_repo_and_invalidates_update_cache() {
         integration_mode: IntegrationMode::Merge,
         update_repo: Some("owner/custom".into()),
         last_clone_dir: None,
+        ..ScannerConfig::default()
     };
     let pub_cfg = PublicScannerConfig::from(&base_cfg);
     assert_eq!(pub_cfg.update_repo.as_deref(), Some("owner/custom"));
@@ -503,6 +506,7 @@ async fn config_validates_resets_update_repo_and_invalidates_update_cache() {
             integration_mode: IntegrationMode::Merge,
             update_repo: Some("   ".into()),
             last_clone_dir: None,
+            ..ScannerConfig::default()
         },
     );
     assert_eq!(cleared.github_token.as_deref(), Some("ghp_keep_me"));

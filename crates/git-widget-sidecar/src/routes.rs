@@ -3,6 +3,7 @@
 use crate::{
     clone_routes::CloneManager,
     config::{load_config, save_config},
+    notifications::NotificationManager,
     update_routes::UpdateManager,
 };
 use axum::{
@@ -34,6 +35,7 @@ pub struct AppState {
     pub port_file: Option<PathBuf>,
     pub update: Arc<UpdateManager>,
     pub clone: Arc<CloneManager>,
+    pub notifications: Arc<NotificationManager>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,6 +46,9 @@ pub struct PublicScannerConfig {
     pub has_github_token: bool,
     pub update_repo: Option<String>,
     pub last_clone_dir: Option<String>,
+    pub email_aliases: Vec<String>,
+    pub notification_ref_namespace: String,
+    pub notifications_enabled: bool,
 }
 
 impl From<&ScannerConfig> for PublicScannerConfig {
@@ -55,6 +60,9 @@ impl From<&ScannerConfig> for PublicScannerConfig {
             has_github_token: cfg.github_token.as_ref().is_some_and(|t| !t.trim().is_empty()),
             update_repo: cfg.update_repo.clone(),
             last_clone_dir: cfg.last_clone_dir.clone(),
+            email_aliases: cfg.email_aliases.clone(),
+            notification_ref_namespace: cfg.notification_ref_namespace.clone(),
+            notifications_enabled: cfg.notifications_enabled,
         }
     }
 }
@@ -127,6 +135,17 @@ pub fn merge_config_preserving_token(existing: &ScannerConfig, mut incoming: Sca
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
     incoming.last_clone_dir = next_clone_dir.or_else(|| existing.last_clone_dir.clone());
+    incoming.email_aliases = incoming
+        .email_aliases
+        .into_iter()
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty())
+        .collect();
+    incoming.notification_ref_namespace = git_widget_core::notifications::normalize_namespace(
+        &incoming.notification_ref_namespace,
+    )
+    .unwrap_or(git_widget_core::notifications::DEFAULT_REF_NAMESPACE)
+    .to_string();
     incoming
 }
 
@@ -163,16 +182,20 @@ pub async fn post_config(
             return map_err(e);
         }
     }
-    let cfg = {
+    let (cfg, clear_cache) = {
         let mut guard = st.config.write().await;
+        let prev_ns = guard.notification_ref_namespace.clone();
+        let prev_roots = guard.roots.clone();
         let merged = merge_config_preserving_token(&guard, incoming);
         if !st.update.is_test_mode() {
             let _ = save_config(&merged);
         }
+        let clear = prev_ns != merged.notification_ref_namespace || prev_roots != merged.roots;
         *guard = merged.clone();
-        merged
+        (merged, clear)
     };
     st.update.invalidate_cache().await;
+    st.notifications.on_config_changed(&cfg, clear_cache).await;
     match scan_with_cfg(&cfg).await {
         Ok(repos) => Json(ReposResponse {
             repos,
@@ -240,6 +263,9 @@ mod tests {
             integration_mode: IntegrationMode::Rebase,
             update_repo: None,
             last_clone_dir: None,
+            email_aliases: vec![],
+            notification_ref_namespace: git_widget_core::notifications::DEFAULT_REF_NAMESPACE.into(),
+            notifications_enabled: true,
         };
         let pub_cfg = PublicScannerConfig::from(&secret);
         let serialized = serde_json::to_string(&pub_cfg).unwrap();
@@ -254,6 +280,9 @@ mod tests {
             integration_mode: IntegrationMode::Squash,
             update_repo: None,
             last_clone_dir: None,
+            email_aliases: vec![],
+            notification_ref_namespace: git_widget_core::notifications::DEFAULT_REF_NAMESPACE.into(),
+            notifications_enabled: true,
         };
         let merged = merge_config_preserving_token(&secret, incoming);
         assert_eq!(merged.github_token.as_deref(), Some("ghp_super_secret"));

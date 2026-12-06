@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { BranchCreateDelete } from './components/BranchCreateDelete';
+import { PushSplitButton } from './components/PushSplitButton';
 import { IntegrateSplitButton, getModeLabel } from './IntegrateSplitButton';
 import { Picker } from './Picker';
 import type { DualBranchSync, IntegrationMode, RepoStatus } from './types';
@@ -22,6 +23,7 @@ interface BranchPanelProps {
   onPull: () => void;
   onPullBoth: () => void;
   onPush: () => void;
+  onNotify?: () => void;
   onMergeDirToggle: () => void;
   onMergeTargetChange: (branch: string) => void;
   onIntegrationModeChange: (mode: IntegrationMode) => void;
@@ -45,6 +47,7 @@ export function BranchPanel({
   onPull,
   onPullBoth,
   onPush,
+  onNotify,
   onMergeDirToggle,
   onMergeTargetChange,
   onIntegrationModeChange,
@@ -138,20 +141,15 @@ export function BranchPanel({
         >
           {status.behind > 0 ? `Pull ↓${status.behind}` : 'Pull'}
         </button>
-        <button
-          className={`gw-btn ${!isPublished || status.ahead > 0 ? 'gw-btn-primary' : ''}`}
-          style={{ flex: '1 1 90px' }}
-          disabled={busy || (hasRemote && isPublished && status.ahead === 0 && !selectedRemote)}
-          onClick={onPush}
-        >
-          {!hasRemote
-            ? 'Set Remote'
-            : !isPublished
-              ? 'Publish Branch'
-              : status.ahead > 0
-                ? `Push ↑${status.ahead}`
-                : 'Push'}
-        </button>
+        <PushSplitButton
+          hasRemote={hasRemote}
+          isPublished={isPublished}
+          ahead={status.ahead}
+          selectedRemote={selectedRemote}
+          busy={busy}
+          onPush={onPush}
+          onNotify={onNotify}
+        />
         {diverged && (
           <span
             className="gw-badge gw-badge-warn"
