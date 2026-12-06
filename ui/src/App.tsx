@@ -114,24 +114,17 @@ export default function App() {
   const { handleSubmitNotify, handleFetchAndCheckoutNotification } = useNotificationActions({
     selectedRepo, status, selectedRemote: data.selectedRemote,
     setBusy, setNotice, setAutoMatched: data.setAutoMatched, setSelectedRepo: data.setSelectedRepo,
-    activeRepoRef: data.activeRepoRef, refreshRepoData: data.refreshRepoData,
+    setTab: data.setTab, activeRepoRef: data.activeRepoRef, refreshRepoData: data.refreshRepoData,
     refreshNotifications: notifications.refresh, runSimple: flow.runSimple, setDirtyPrompt: flow.setDirtyPrompt,
   });
 
   return (
     <div className="gw-stack">
       <HeaderBar
-        selectedRepo={selectedRepo}
-        repoOptions={data.repoOptions}
-        status={status}
-        selectedRemote={data.selectedRemote}
-        githubUrl={data.graphData?.github_url ?? null}
-        tab={data.tab}
-        diffCount={diffCount}
-        busy={busy}
-        updateVersion={updater.availableVersion}
-        updateInProgress={updater.isInstalling}
-        cloneInProgress={Boolean(clone.status?.in_progress)}
+        selectedRepo={selectedRepo} repoOptions={data.repoOptions} status={status}
+        selectedRemote={data.selectedRemote} githubUrl={data.graphData?.github_url ?? null}
+        tab={data.tab} diffCount={diffCount} busy={busy} updateVersion={updater.availableVersion}
+        updateInProgress={updater.isInstalling} cloneInProgress={Boolean(clone.status?.in_progress)}
         unreadNotifications={notifications.snapshot.unread_count}
         onOpenUpdateModal={updater.openModal}
         onToggleCloneModal={() => (clone.modalOpen ? clone.closeModal() : clone.openModal())}
@@ -145,29 +138,16 @@ export default function App() {
       />
 
       <AppModals
-        updater={updater}
-        clone={clone}
-        notifications={notifications}
-        showNotifyModal={showNotifyModal}
-        currentBranch={status?.branch ?? ''}
-        isPublished={status?.upstream != null}
-        ahead={status?.ahead ?? 0}
-        selectedRemote={data.selectedRemote}
-        showSettings={showSettings}
-        showRemoteForm={showRemoteForm}
-        selectedRepo={selectedRepo}
-        existingRemotes={status?.remotes ?? []}
-        repos={data.repos}
-        config={data.config}
-        busy={busy}
-        onOpenNotify={() => setShowNotifyModal(true)}
-        onCloseNotify={() => setShowNotifyModal(false)}
-        onSubmitNotify={handleSubmitNotify}
-        onFetchAndCheckoutNotification={handleFetchAndCheckoutNotification}
+        updater={updater} clone={clone} notifications={notifications} showNotifyModal={showNotifyModal}
+        currentBranch={status?.branch ?? ''} isPublished={status?.upstream != null} ahead={status?.ahead ?? 0}
+        showSettings={showSettings} showRemoteForm={showRemoteForm}
+        selectedRepo={selectedRepo} existingRemotes={status?.remotes ?? []} repos={data.repos}
+        config={data.config} busy={busy}
+        onOpenNotify={() => setShowNotifyModal(true)} onCloseNotify={() => setShowNotifyModal(false)}
+        onSubmitNotify={handleSubmitNotify} onFetchAndCheckoutNotification={handleFetchAndCheckoutNotification}
         onCloseSettings={() => setShowSettings(false)}
         onOpenUpdateFromSettings={() => { setShowSettings(false); updater.openModal(); }}
-        onCloseRemote={() => setShowRemoteForm(false)}
-        onError={setError}
+        onCloseRemote={() => setShowRemoteForm(false)} onError={setError}
         onInitRepo={async (path) => {
           if (!(await flow.runSimple(() => api.initRepo(path)))) return false;
           const res = await api.getRepos();
@@ -179,12 +159,18 @@ export default function App() {
         onSaveConfig={async (cfg) => {
           setBusy(true);
           try {
-            const prevRepo = data.config.update_repo ?? null;
+            const prev = data.config;
             const res = await api.saveConfig(cfg);
             data.setRepos(res.repos);
             data.setConfig(res.config);
             setShowSettings(false);
-            if (prevRepo !== (res.config.update_repo ?? null)) void updater.checkForUpdates();
+            if ((prev.update_repo ?? null) !== (res.config.update_repo ?? null)) void updater.checkForUpdates();
+            const notifChanged =
+              prev.notifications_enabled !== res.config.notifications_enabled ||
+              prev.notification_ref_namespace !== res.config.notification_ref_namespace ||
+              JSON.stringify(prev.email_aliases) !== JSON.stringify(res.config.email_aliases) ||
+              JSON.stringify(prev.roots) !== JSON.stringify(res.config.roots);
+            if (notifChanged) void notifications.pollNow();
           } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
         }}
         onAuthChanged={async () => { data.setConfig((await api.getRepos()).config); }}

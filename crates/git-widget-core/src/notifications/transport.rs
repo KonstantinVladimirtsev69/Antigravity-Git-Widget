@@ -5,7 +5,7 @@ use super::{
     types::{
         normalize_namespace, normalize_recipients, recipient_hash, validate_ping_id,
         validate_text_limit, AckPayload, AckRequest, LocalNotifications, Participant, PingPayload,
-        SendPingRequest,
+        SendPingRequest, MAX_NOTIFICATION_BLOB_BYTES, MAX_NOTIFICATION_REFS,
     },
     util::{format_rfc3339_utc, generate_ulid, now_unix_secs},
 };
@@ -115,11 +115,14 @@ pub async fn send_ping(
 }
 
 /// Publishes or fast-forward updates `ack.json` on `<ns>/acks/<ping_id>/<recipient_hash>` without `--force`.
+/// Note: `aliases` is only used as a fallback/match and is NEVER serialized (AC-12).
 pub async fn publish_ack(
     repo_path: &Path,
     remote: &str,
     namespace: &str,
     req: AckRequest,
+    aliases: &[String],
+    matched_recipient_email: Option<&str>,
 ) -> Result<AckPayload> {
     validate_ref_name(remote, "remote")?;
     validate_ping_id(&req.ping_id)?;
@@ -128,9 +131,17 @@ pub async fn publish_ack(
         validate_text_limit(reply, "reply")?;
     }
 
-    let email = get_repo_user_email(repo_path).await.ok_or_else(|| {
-        CoreError::InvalidInput("git config user.email is required to send an acknowledgment".to_string())
-    })?;
+    let email = matched_recipient_email
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or(get_repo_user_email(repo_path).await)
+        .or_else(|| aliases.iter().map(|s| s.trim()).find(|s| !s.is_empty()).map(String::from))
+        .ok_or_else(|| {
+            CoreError::InvalidInput(
+                "git config user.email is empty and no email_aliases configured in Settings".to_string(),
+            )
+        })?;
     let name = get_repo_user_name(repo_path).await;
     let hash = recipient_hash(&email);
     let ref_name = format!("{ns}/acks/{}/{hash}", req.ping_id);
@@ -212,22 +223,41 @@ pub async fn read_local_notifications(repo_path: &Path, namespace: &str) -> Resu
     }
 
     let mut result = LocalNotifications::default();
-    for refname in out.stdout.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        if refname.starts_with(&pings_prefix) {
+    for refname in out
+        .stdout
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(MAX_NOTIFICATION_REFS)
+    {
+        if let Some(ref_ulid) = refname.strip_prefix(&pings_prefix) {
+            if validate_ping_id(ref_ulid).is_err() {
+                continue;
+            }
             let spec = format!("{refname}:ping.json");
             if let Ok(show) = run_git_notif_raw(repo_path, &["show", &spec], None, LOCAL_TIMEOUT_SECS).await {
-                if show.success {
+                if show.success && show.stdout.len() <= MAX_NOTIFICATION_BLOB_BYTES {
                     if let Ok(ping) = serde_json::from_str::<PingPayload>(&show.stdout) {
-                        result.pings.push(ping);
+                        if ping.id == ref_ulid {
+                            result.pings.push(ping);
+                        }
                     }
                 }
             }
-        } else if refname.starts_with(&acks_prefix) {
+        } else if let Some(rest) = refname.strip_prefix(&acks_prefix) {
+            let Some((ref_ulid, ref_hash)) = rest.split_once('/') else {
+                continue;
+            };
+            if ref_hash.contains('/') || validate_ping_id(ref_ulid).is_err() {
+                continue;
+            }
             let spec = format!("{refname}:ack.json");
             if let Ok(show) = run_git_notif_raw(repo_path, &["show", &spec], None, LOCAL_TIMEOUT_SECS).await {
-                if show.success {
+                if show.success && show.stdout.len() <= MAX_NOTIFICATION_BLOB_BYTES {
                     if let Ok(ack) = serde_json::from_str::<AckPayload>(&show.stdout) {
-                        result.acks.push(ack);
+                        if ack.ping_id == ref_ulid && recipient_hash(&ack.by.email) == ref_hash {
+                            result.acks.push(ack);
+                        }
                     }
                 }
             }

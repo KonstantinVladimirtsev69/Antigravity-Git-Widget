@@ -45,7 +45,7 @@ pub async fn delete_ping_refs(
         if !out.success && !is_missing_remote_ref(&out.stderr) {
             return Err(CoreError::GitFailed {
                 code: out.code,
-                stderr: out.stderr.trim().to_string(),
+                stderr: crate::clone_validation::redact_url_credentials(out.stderr.trim()),
             });
         }
         let _ = run_git_notif_raw(
@@ -107,9 +107,10 @@ pub async fn run_ttl_gc(
         };
 
         if expired_any || expired_done {
-            let deleted_acks = delete_ping_refs(repo_path, remote, ns, &ping.id).await?;
-            stats.deleted_pings += 1;
-            stats.deleted_acks += deleted_acks;
+            if let Ok(deleted_acks) = delete_ping_refs(repo_path, remote, ns, &ping.id).await {
+                stats.deleted_pings += 1;
+                stats.deleted_acks += deleted_acks;
+            }
         }
     }
     Ok(stats)
@@ -139,6 +140,20 @@ async fn list_refs_with_prefix(repo_path: &Path, prefix: &str) -> Vec<String> {
 fn is_missing_remote_ref(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("remote ref does not exist")
-        || lower.contains("unable to delete")
         || lower.contains("not a valid ref")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_missing_remote_ref;
+
+    #[test]
+    fn wr02_is_missing_remote_ref_does_not_mask_permission_errors() {
+        assert!(!is_missing_remote_ref(
+            "error: unable to delete 'refs/git-widget/pings/1': remote rejected (permission denied)"
+        ));
+        assert!(is_missing_remote_ref(
+            "error: unable to delete 'refs/git-widget/pings/1': remote ref does not exist"
+        ));
+    }
 }

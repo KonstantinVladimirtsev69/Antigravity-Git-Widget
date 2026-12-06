@@ -182,16 +182,20 @@ pub async fn post_config(
             return map_err(e);
         }
     }
-    let cfg = {
+    let (cfg, clear_cache) = {
         let mut guard = st.config.write().await;
+        let prev_ns = guard.notification_ref_namespace.clone();
+        let prev_roots = guard.roots.clone();
         let merged = merge_config_preserving_token(&guard, incoming);
         if !st.update.is_test_mode() {
             let _ = save_config(&merged);
         }
+        let clear = prev_ns != merged.notification_ref_namespace || prev_roots != merged.roots;
         *guard = merged.clone();
-        merged
+        (merged, clear)
     };
     st.update.invalidate_cache().await;
+    st.notifications.on_config_changed(&cfg, clear_cache).await;
     match scan_with_cfg(&cfg).await {
         Ok(repos) => Json(ReposResponse {
             repos,

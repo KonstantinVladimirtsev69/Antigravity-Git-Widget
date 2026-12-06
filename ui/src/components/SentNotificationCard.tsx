@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { NotificationItem } from '../types';
 
 interface SentNotificationCardProps {
@@ -13,6 +14,8 @@ export function SentNotificationCard({
   timeLabel,
   onDelete,
 }: SentNotificationCardProps) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
   return (
     <div
       className="gw-stack"
@@ -20,22 +23,26 @@ export function SentNotificationCard({
         padding: 8,
         borderRadius: 6,
         border: '1px solid var(--gw-border)',
-        gap: 5,
+        gap: 6,
       }}
     >
       <div className="gw-between">
-        <div className="gw-row" style={{ gap: 4, flexWrap: 'wrap' }}>
+        <div className="gw-row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <span className="gw-badge">{item.repo_name}</span>
-          <span className="gw-badge gw-badge-ok">{item.branch}</span>
+          <span className="gw-badge">{item.branch}</span>
         </div>
-        <span className="gw-muted" style={{ fontSize: 10 }}>
+        <span className="gw-muted" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
           {timeLabel}
         </span>
       </div>
-      {item.message && <div style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>{item.message}</div>}
-      <div className="gw-stack" style={{ gap: 3 }}>
+      {item.message && (
+        <div style={{ fontSize: 12, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {item.message}
+        </div>
+      )}
+      <div className="gw-stack" style={{ gap: 4 }}>
         {item.recipients.map((r) => (
-          <div key={r.email} style={{ fontSize: 11 }}>
+          <div key={r.email} style={{ fontSize: 11, overflowWrap: 'anywhere' }}>
             <span className="gw-muted">{r.email}:</span>{' '}
             <span
               className={`gw-badge ${
@@ -53,14 +60,38 @@ export function SentNotificationCard({
         ))}
       </div>
       <div className="gw-row" style={{ justifyContent: 'flex-end' }}>
-        <button
-          type="button"
-          className="gw-btn gw-btn-xs"
-          disabled={busy}
-          onClick={() => void onDelete(item)}
-        >
-          {busy ? 'Deleting...' : 'Delete / Archive'}
-        </button>
+        {confirmDelete ? (
+          <>
+            <button
+              type="button"
+              className="gw-btn gw-btn-xs"
+              disabled={busy}
+              onClick={() => setConfirmDelete(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="gw-btn gw-btn-xs gw-btn-danger"
+              disabled={busy}
+              onClick={() => {
+                setConfirmDelete(false);
+                void onDelete(item);
+              }}
+            >
+              {busy ? 'Deleting...' : 'Confirm Delete'}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="gw-btn gw-btn-xs"
+            disabled={busy}
+            onClick={() => setConfirmDelete(true)}
+          >
+            {busy ? 'Deleting...' : 'Delete / Archive'}
+          </button>
+        )}
       </div>
     </div>
   );

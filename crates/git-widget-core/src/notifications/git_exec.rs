@@ -67,7 +67,7 @@ pub(crate) async fn run_git_notif(
     if !out.success {
         return Err(CoreError::GitFailed {
             code: out.code,
-            stderr: out.stderr.trim().to_string(),
+            stderr: crate::clone_validation::redact_url_credentials(out.stderr.trim()),
         });
     }
     Ok(out)

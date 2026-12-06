@@ -55,13 +55,15 @@ export function HeaderBar({
   return (
     <>
       <div className="gw-row">
-        <Picker
-          value={selectedRepo}
-          options={repoOptions}
-          searchable
-          placeholder="Select repository..."
-          onChange={onSelectRepo}
-        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Picker
+            value={selectedRepo}
+            options={repoOptions}
+            searchable
+            placeholder="Select repository..."
+            onChange={onSelectRepo}
+          />
+        </div>
         {(badgeVersion || updateInProgress) && onOpenUpdateModal && (
           <button
             type="button"
@@ -93,14 +95,32 @@ export function HeaderBar({
                 ? `Team Notifications (${unreadNotifications} unread)`
                 : 'Team Notifications'
             }
+            aria-label={
+              unreadNotifications > 0
+                ? `Team Notifications (${unreadNotifications} unread)`
+                : 'Team Notifications'
+            }
           >
             🔔{unreadNotifications > 0 ? ` ${unreadNotifications}` : ''}
           </button>
         )}
-        <button className="gw-btn" onClick={onRefresh} disabled={busy}>
+        <button
+          type="button"
+          className="gw-btn"
+          onClick={onRefresh}
+          disabled={busy}
+          title="Refresh repository status"
+          aria-label="Refresh repository status"
+        >
           ↻
         </button>
-        <button className="gw-btn" onClick={onToggleSettings}>
+        <button
+          type="button"
+          className="gw-btn"
+          onClick={onToggleSettings}
+          title="Settings"
+          aria-label="Settings"
+        >
           ⚙
         </button>
       </div>

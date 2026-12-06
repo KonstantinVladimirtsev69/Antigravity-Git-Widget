@@ -11,6 +11,7 @@ interface NotificationActionsParams {
   setNotice: (v: string) => void;
   setAutoMatched: (v: boolean) => void;
   setSelectedRepo: (v: string) => void;
+  setTab: (t: 'flow' | 'diff') => void;
   activeRepoRef: MutableRefObject<string>;
   refreshRepoData: (repo: string) => Promise<void>;
   refreshNotifications: () => Promise<void>;
@@ -43,7 +44,9 @@ export function useNotificationActions(p: NotificationActionsParams) {
       to: recipients,
       message,
     });
-    p.setNotice(`Notified ${recipients.length} teammate(s) about ${p.status.branch}`);
+    p.setNotice(
+      `Notified ${recipients.length} ${recipients.length === 1 ? 'teammate' : 'teammates'} about ${p.status.branch}`,
+    );
     await p.refreshNotifications();
   };
 
@@ -58,6 +61,7 @@ export function useNotificationActions(p: NotificationActionsParams) {
       await api.fetchAll(item.repo_path);
       const st = await api.getStatus(item.repo_path);
       if (st.is_dirty) {
+        p.setTab('flow');
         p.setDirtyPrompt({
           kind: 'checkout',
           target: item.branch,
@@ -68,7 +72,7 @@ export function useNotificationActions(p: NotificationActionsParams) {
       if (st.local_branches.includes(item.branch)) {
         await api.runGuarded(item.repo_path, 'checkout', item.branch, { mode: 'fail_if_dirty' });
       } else {
-        const remote = st.remotes[0] || 'origin';
+        const remote = st.remotes.includes('origin') ? 'origin' : (st.remotes[0] || 'origin');
         await api.checkoutRemote(item.repo_path, `${remote}/${item.branch}`, remote);
       }
       p.setNotice(`Checked out ${item.branch} in ${item.repo_name}`);

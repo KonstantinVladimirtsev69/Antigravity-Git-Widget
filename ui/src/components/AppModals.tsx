@@ -16,7 +16,6 @@ interface AppModalsProps {
   currentBranch: string;
   isPublished: boolean;
   ahead: number;
-  selectedRemote: string;
   showSettings: boolean;
   showRemoteForm: boolean;
   selectedRepo: string;
@@ -53,7 +52,6 @@ export function AppModals({
   currentBranch,
   isPublished,
   ahead,
-  selectedRemote,
   showSettings,
   showRemoteForm,
   selectedRepo,
@@ -113,7 +111,7 @@ export function AppModals({
           busyId={notifications.busyId}
           canNotify={Boolean(selectedRepo && currentBranch && existingRemotes.length > 0)}
           onOpenNotify={onOpenNotify}
-          onRefresh={() => void notifications.pollNow()}
+          onRefresh={async () => { await notifications.pollNow(); }}
           onMarkSeen={(r, id) => void notifications.markSeen(r, id)}
           onMarkDone={notifications.markDone}
           onDeletePing={notifications.deletePing}
@@ -126,7 +124,6 @@ export function AppModals({
         <NotifyModal
           repo={selectedRepo}
           branch={currentBranch}
-          remote={selectedRemote || undefined}
           isPublished={isPublished}
           ahead={ahead}
           busy={busy}

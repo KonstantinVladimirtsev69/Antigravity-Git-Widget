@@ -28,8 +28,15 @@ export function PushSplitButton({
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const isPrimary = !isPublished || ahead > 0;
@@ -73,14 +80,17 @@ export function PushSplitButton({
         disabled={busy}
         title="More push & notify actions"
         aria-label="More push & notify actions"
+        aria-expanded={open}
+        aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}
       >
         ▾
       </button>
       {open && (
-        <div className="gw-split-menu">
+        <div className="gw-split-menu" role="menu">
           <button
             type="button"
+            role="menuitem"
             className="gw-picker-item"
             onClick={() => {
               setOpen(false);
@@ -88,7 +98,7 @@ export function PushSplitButton({
             }}
           >
             <div style={{ fontWeight: 500 }}>Notify teammates…</div>
-            <div className="gw-muted" style={{ fontSize: 10 }}>
+            <div className="gw-muted">
               Ping teammates about this branch
             </div>
           </button>

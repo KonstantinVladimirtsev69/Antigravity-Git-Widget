@@ -3,11 +3,11 @@ import { notificationsApi } from '../api/notifications';
 import type { RepoAuthor } from '../types';
 
 const MAX_MESSAGE_CHARS = 500;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface NotifyModalProps {
   repo: string;
   branch: string;
-  remote?: string;
   isPublished: boolean;
   ahead: number;
   busy: boolean;
@@ -25,6 +25,7 @@ export function NotifyModal({
   onClose,
 }: NotifyModalProps) {
   const [authors, setAuthors] = useState<RepoAuthor[]>([]);
+  const [authorsError, setAuthorsError] = useState('');
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [loadingAuthors, setLoadingAuthors] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
@@ -35,8 +36,17 @@ export function NotifyModal({
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, submitting]);
+
+  useEffect(() => {
     let active = true;
     setLoadingAuthors(true);
+    setAuthorsError('');
     void notificationsApi
       .getAuthors(repo)
       .then((res) => {
@@ -44,8 +54,11 @@ export function NotifyModal({
         setAuthors(res.authors);
         setUserEmail(res.user_email);
       })
-      .catch(() => {
-        if (active) setAuthors([]);
+      .catch((e) => {
+        if (active) {
+          setAuthors([]);
+          setAuthorsError(e instanceof Error ? e.message : 'Failed to load repository authors');
+        }
       })
       .finally(() => {
         if (active) setLoadingAuthors(false);
@@ -71,7 +84,7 @@ export function NotifyModal({
   const addManual = () => {
     const trimmed = manualEmail.trim();
     if (!trimmed) return;
-    if (!trimmed.includes('@') || /\s/.test(trimmed)) {
+    if (!EMAIL_RE.test(trimmed)) {
       setFormError('Enter a valid email address.');
       return;
     }
@@ -111,29 +124,34 @@ export function NotifyModal({
     formError.toLowerCase().includes('remote');
 
   return (
-    <div className="gw-card gw-stack" style={{ borderColor: 'var(--gw-accent, #60a5fa)' }}>
+    <div
+      className="gw-card gw-stack"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Notify Teammates"
+      style={{ borderColor: 'var(--gw-accent)' }}
+    >
       <div className="gw-between">
-        <div style={{ fontWeight: 600 }}>Notify Teammates</div>
+        <div style={{ fontWeight: 600, color: 'var(--gw-fg-strong)' }}>Notify Teammates</div>
         <span className="gw-badge">{branch}</span>
       </div>
 
       {!loadingAuthors && !userEmail && (
-        <div
-          className="gw-muted"
-          style={{ fontSize: 11, color: '#fde68a', padding: '4px 6px', borderRadius: 4, background: 'rgba(250,204,21,0.1)' }}
-        >
+        <div className="gw-warn-banner">
           Git user.email is not configured in this repository. Add an alias in Settings or configure git user.email.
         </div>
       )}
 
-      <div className="gw-stack" style={{ gap: 4 }}>
-        <span className="gw-muted" style={{ fontSize: 11 }}>
+      <div className="gw-stack" style={{ gap: 6 }}>
+        <span className="gw-muted">
           Recipients (select from git log or add email):
         </span>
         {loadingAuthors ? (
-          <div className="gw-muted" style={{ fontSize: 11 }}>Loading repository authors...</div>
+          <div className="gw-muted">Loading repository authors...</div>
+        ) : authorsError ? (
+          <div className="gw-error-text">{authorsError}</div>
         ) : authors.length === 0 ? (
-          <div className="gw-muted" style={{ fontSize: 11 }}>No commit authors found — add email manually below.</div>
+          <div className="gw-muted">No commit authors found — add email manually below.</div>
         ) : (
           <div
             className="gw-stack"
@@ -189,15 +207,20 @@ export function NotifyModal({
       </div>
 
       {selected.length > 0 && (
-        <div className="gw-row" style={{ flexWrap: 'wrap', gap: 4 }}>
+        <div className="gw-row" style={{ flexWrap: 'wrap' }}>
           {selected.map((email) => (
-            <span key={email} className="gw-badge" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-              {email}
+            <span
+              key={email}
+              className="gw-badge"
+              style={{ display: 'inline-flex', gap: 4, alignItems: 'center', maxWidth: '100%', overflow: 'hidden' }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{email}</span>
               <button
                 type="button"
-                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0 }}
+                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: '2px 4px' }}
                 onClick={() => toggleEmail(email)}
-                title="Remove recipient"
+                title={`Remove ${email}`}
+                aria-label={`Remove ${email}`}
               >
                 ×
               </button>
@@ -206,13 +229,10 @@ export function NotifyModal({
         </div>
       )}
 
-      <div className="gw-stack" style={{ gap: 3 }}>
+      <div className="gw-stack" style={{ gap: 4 }}>
         <div className="gw-between">
-          <span className="gw-muted" style={{ fontSize: 11 }}>Optional note:</span>
-          <span
-            className="gw-muted"
-            style={{ fontSize: 11, color: tooLong ? '#fca5a5' : undefined }}
-          >
+          <span className="gw-muted">Optional note:</span>
+          <span className={tooLong ? 'gw-error-text' : 'gw-muted'}>
             {charCount} / {MAX_MESSAGE_CHARS}
           </span>
         </div>
@@ -227,17 +247,17 @@ export function NotifyModal({
       </div>
 
       {formError && (
-        <div style={{ fontSize: 11, color: '#fca5a5' }}>
+        <div className="gw-error-text">
           <div>{formError}</div>
           {showNamespaceHint && (
-            <div className="gw-muted" style={{ marginTop: 2 }}>
+            <div className="gw-muted" style={{ marginTop: 4 }}>
               Tip: If your Git host blocks custom refs, switch Ref Namespace to refs/notes/git-widget in Settings.
             </div>
           )}
         </div>
       )}
 
-      <label className="gw-row" style={{ fontSize: 12, cursor: 'pointer', gap: 6 }}>
+      <label className="gw-row" style={{ fontSize: 12, cursor: 'pointer' }}>
         <input
           type="checkbox"
           checked={pushBeforeNotify}
@@ -246,7 +266,7 @@ export function NotifyModal({
         />
         <span>
           {!isPublished
-            ? 'Publish branch before notifying'
+            ? 'Publish & push before notifying'
             : ahead > 0
               ? `Push before notifying (↑${ahead})`
               : 'Push before notifying'}

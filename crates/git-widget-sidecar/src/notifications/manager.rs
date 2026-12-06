@@ -6,16 +6,15 @@ use super::{
 };
 use git_widget_core::{
     notifications::{
-        fetch_notification_refs, get_repo_user_email, has_any_remote, now_unix_secs,
-        read_local_notifications, resolve_notification_remote, run_ttl_gc,
-        DEFAULT_POLL_TIMEOUT_SECS,
+        fetch_notification_refs, get_repo_user_email, now_unix_secs, read_local_notifications,
+        resolve_notification_remote, run_ttl_gc, DEFAULT_POLL_TIMEOUT_SECS,
     },
     scanner::{scan_repositories, RepoInfo, ScannerConfig},
 };
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex as StdMutex},
     time::Duration,
 };
 use tokio::sync::{Mutex, RwLock, Semaphore};
@@ -51,13 +50,26 @@ impl BackoffTracker {
 
 #[derive(Debug, Default)]
 struct FocusState {
-    focused: bool,
-    is_mobile: bool,
+    desktop_focused: bool,
+    desktop_seen: bool,
+}
+
+struct InFlightGuard<'a> {
+    set: &'a StdMutex<HashSet<String>>,
+    key: String,
+}
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.set.lock() {
+            g.remove(&self.key);
+        }
+    }
 }
 
 pub struct NotificationManager {
     semaphore: Arc<Semaphore>,
-    in_flight: Mutex<HashSet<String>>,
+    in_flight: StdMutex<HashSet<String>>,
     backoff: Mutex<BackoffTracker>,
     focus: RwLock<FocusState>,
     active_repo: RwLock<Option<String>>,
@@ -75,7 +87,7 @@ impl NotificationManager {
     pub fn with_deps(store_path: PathBuf, toast: Arc<dyn ToastDispatcher>) -> Self {
         Self {
             semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_FETCHES)),
-            in_flight: Mutex::new(HashSet::new()),
+            in_flight: StdMutex::new(HashSet::new()),
             backoff: Mutex::new(BackoffTracker::default()),
             focus: RwLock::new(FocusState::default()),
             active_repo: RwLock::new(None),
@@ -87,9 +99,20 @@ impl NotificationManager {
     }
 
     pub async fn set_focus(&self, focused: bool, is_mobile: bool) {
+        if is_mobile {
+            return;
+        }
         let mut g = self.focus.write().await;
-        g.focused = focused;
-        g.is_mobile = is_mobile;
+        g.desktop_focused = focused;
+        g.desktop_seen = true;
+    }
+
+    pub async fn on_config_changed(&self, cfg: &ScannerConfig, clear_cache: bool) {
+        if clear_cache {
+            self.repo_cache.write().await.clear();
+            *self.backoff.lock().await = BackoffTracker::default();
+        }
+        self.rebuild_snapshot_and_notify(cfg).await;
     }
 
     pub async fn set_active_repo(&self, repo_path: Option<String>) {
@@ -114,13 +137,19 @@ impl NotificationManager {
             return;
         }
         {
-            let mut flight = self.in_flight.lock().await;
+            let Ok(mut flight) = self.in_flight.lock() else {
+                return;
+            };
             if !flight.insert(key.clone()) {
                 return;
             }
         }
+        let _guard = InFlightGuard {
+            set: &self.in_flight,
+            key: key.clone(),
+        };
         let result = self.poll_repo_inner(repo, cfg, run_gc).await;
-        self.in_flight.lock().await.remove(&key);
+        drop(_guard);
         if result {
             self.backoff.lock().await.record_success(&key);
         } else {
@@ -130,9 +159,6 @@ impl NotificationManager {
 
     async fn poll_repo_inner(&self, repo: &RepoInfo, cfg: &ScannerConfig, run_gc: bool) -> bool {
         let path = Path::new(&repo.path);
-        if !has_any_remote(path).await {
-            return true;
-        }
         let Some(remote) = resolve_notification_remote(path, None).await else {
             return true;
         };
@@ -166,17 +192,22 @@ impl NotificationManager {
     }
 
     /// Polls a batch of repos with `Semaphore(4)` concurrency and rebuilds aggregated snapshot + toasts.
-    pub async fn poll_repos_now(&self, repos: &[RepoInfo], cfg: &ScannerConfig, run_gc: bool) {
-        let mut handles = Vec::new();
+    pub async fn poll_repos_now(
+        self: &Arc<Self>,
+        repos: &[RepoInfo],
+        cfg: &ScannerConfig,
+        run_gc: bool,
+    ) {
+        let mut join_set = tokio::task::JoinSet::new();
         for repo in repos {
+            let mgr = Arc::clone(self);
             let r = repo.clone();
-            handles.push(async move {
-                self.poll_single_repo(&r, cfg, true, run_gc).await;
+            let cfg_clone = cfg.clone();
+            join_set.spawn(async move {
+                mgr.poll_single_repo(&r, &cfg_clone, true, run_gc).await;
             });
         }
-        for fut in handles {
-            fut.await;
-        }
+        while join_set.join_next().await.is_some() {}
         self.rebuild_snapshot_and_notify(cfg).await;
     }
 
@@ -202,7 +233,7 @@ impl NotificationManager {
     async fn rebuild_snapshot_and_notify(&self, cfg: &ScannerConfig) {
         let cache = self.repo_cache.read().await.clone();
         let focus = self.focus.read().await;
-        let can_toast = !focus.focused && !focus.is_mobile;
+        let can_toast = focus.desktop_seen && !focus.desktop_focused;
         drop(focus);
 
         let (snap, toasts) = {

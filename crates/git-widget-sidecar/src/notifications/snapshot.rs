@@ -119,7 +119,12 @@ pub(crate) fn build_snapshot(
 
             if is_sender {
                 for ack in &ping_acks {
-                    if ack.status == AckStatus::Done && can_toast {
+                    let is_self_ack = matches_identity(
+                        &ack.by.email,
+                        entry.user_email.as_deref(),
+                        &cfg.email_aliases,
+                    );
+                    if ack.status == AckStatus::Done && can_toast && !is_self_ack {
                         let key = format!("ack-done:{}:{}", ping.id, recipient_hash(&ack.by.email));
                         if store.mark_if_new(&key) {
                             store_dirty = true;

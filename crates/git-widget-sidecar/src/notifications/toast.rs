@@ -7,6 +7,8 @@ use std::{
 };
 
 const MAX_NOTIFIED_IDS: usize = 2000;
+const MAX_TOAST_TITLE_CHARS: usize = 256;
+const MAX_TOAST_BODY_CHARS: usize = 512;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToastEvent {
@@ -31,8 +33,8 @@ impl ToastDispatcher for WindowsToastDispatcher {
             use std::os::windows::process::CommandExt;
             use std::process::{Command, Stdio};
 
-            let title = escape_xml(&event.title);
-            let body = escape_xml(&event.body);
+            let title = escape_xml(&truncate_chars(&event.title, MAX_TOAST_TITLE_CHARS));
+            let body = escape_xml(&truncate_chars(&event.body, MAX_TOAST_BODY_CHARS));
             // Pass title/body via env vars to avoid PowerShell string interpolation injection.
             let script = r#"
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
@@ -60,7 +62,16 @@ $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershe
     }
 }
 
-/// Escapes XML special characters for safe WinRT Toast XML payloads.
+fn truncate_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Escapes XML special characters and strips invalid XML 1.0 control chars for WinRT Toast XML payloads.
 pub fn escape_xml(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
@@ -70,7 +81,7 @@ pub fn escape_xml(input: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
-            '\0' => {}
+            c if c.is_control() && !matches!(c, '\t' | '\n' | '\r') => {}
             c => out.push(c),
         }
     }

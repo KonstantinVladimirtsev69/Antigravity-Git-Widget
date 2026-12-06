@@ -7,6 +7,8 @@ use sha2::{Digest, Sha256};
 pub const DEFAULT_REF_NAMESPACE: &str = "refs/git-widget";
 pub const FALLBACK_REF_NAMESPACE: &str = "refs/notes/git-widget";
 pub const MAX_TEXT_CHARS: usize = 500;
+pub const MAX_NOTIFICATION_REFS: usize = 500;
+pub const MAX_NOTIFICATION_BLOB_BYTES: usize = 16 * 1024;
 pub const DEFAULT_POLL_TIMEOUT_SECS: u64 = 8;
 pub const TTL_DONE_SECS: i64 = 14 * 86_400;
 pub const TTL_ANY_SECS: i64 = 30 * 86_400;

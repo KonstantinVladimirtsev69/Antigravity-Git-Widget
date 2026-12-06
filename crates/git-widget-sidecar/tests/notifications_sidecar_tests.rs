@@ -1,9 +1,25 @@
+use axum::{
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    Json,
+};
 use git_widget_core::{
-    notifications::{send_ping, SendPingRequest, DEFAULT_REF_NAMESPACE},
+    notifications::{
+        publish_ack, send_ping, AckRequest, AckStatus, SendPingRequest, DEFAULT_REF_NAMESPACE,
+    },
     scanner::{RepoInfo, ScannerConfig},
 };
-use git_widget_sidecar::notifications::{
-    escape_xml, BackoffTracker, NotificationManager, NotifiedStore, ToastDispatcher, ToastEvent,
+use git_widget_sidecar::{
+    clone_routes::CloneManager,
+    notifications::{
+        routes::{
+            authors_handler, delete_notification_handler, send_notification_handler,
+            DeleteNotificationBody, SendNotificationBody,
+        },
+        escape_xml, BackoffTracker, NotificationManager, NotifiedStore, ToastDispatcher, ToastEvent,
+    },
+    routes::{AppState, RepoQuery},
+    update_routes::UpdateManager,
 };
 use std::{
     path::Path,
@@ -11,6 +27,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tempfile::TempDir;
+use tokio::sync::RwLock;
 
 #[derive(Default)]
 struct RecordingToast {
@@ -118,7 +135,7 @@ async fn ac7_and_ac10_toast_fires_only_when_unfocused_and_never_repeats_after_re
 
     let store_path = tmp.path().join("notified.json");
     let toast = Arc::new(RecordingToast::default());
-    let mgr = NotificationManager::with_deps(store_path.clone(), toast.clone());
+    let mgr = Arc::new(NotificationManager::with_deps(store_path.clone(), toast.clone()));
     let cfg = ScannerConfig::default();
     let repos = vec![RepoInfo {
         name: "bob".into(),
@@ -143,7 +160,7 @@ async fn ac7_and_ac10_toast_fires_only_when_unfocused_and_never_repeats_after_re
 
     // Simulated sidecar restart with same persisted store_path MUST NOT re-fire toast (AC-10)
     let toast2 = Arc::new(RecordingToast::default());
-    let mgr2 = NotificationManager::with_deps(store_path, toast2.clone());
+    let mgr2 = Arc::new(NotificationManager::with_deps(store_path, toast2.clone()));
     mgr2.set_focus(false, false).await;
     mgr2.poll_repos_now(&repos, &cfg, false).await;
     assert_eq!(toast2.events.lock().unwrap().len(), 0);
@@ -153,4 +170,222 @@ async fn ac7_and_ac10_toast_fires_only_when_unfocused_and_never_repeats_after_re
     assert_eq!(snap.unread_count, 1);
     assert_eq!(snap.inbox.len(), 1);
     assert_eq!(snap.inbox[0].branch, "main");
+}
+
+fn make_test_app_state(root: &Path, store_path: std::path::PathBuf, toast: Arc<dyn ToastDispatcher>) -> Arc<AppState> {
+    let mut cfg = ScannerConfig::default();
+    cfg.roots = vec![root.to_string_lossy().to_string()];
+    Arc::new(AppState {
+        ui_token: None,
+        agentapi_exe: None,
+        project_id: None,
+        conversation_id: None,
+        config: Arc::new(RwLock::new(cfg)),
+        serve_port: None,
+        port_file: None,
+        update: Arc::new(UpdateManager::new()),
+        clone: Arc::new(CloneManager::new()),
+        notifications: Arc::new(NotificationManager::with_deps(store_path, toast)),
+    })
+}
+
+#[test]
+fn wr05_t13_07_escape_xml_strips_control_chars() {
+    assert_eq!(
+        escape_xml("hi\x01\x07\x08\x0B\x0C\x1F\t\n\rok"),
+        "hi\t\n\rok"
+    );
+}
+
+#[tokio::test]
+async fn cr02_t13_04_delete_handler_fails_closed_when_ping_missing_locally() {
+    let tmp = TempDir::new().unwrap();
+    let bare = tmp.path().join("remote.git");
+    let alice = tmp.path().join("alice");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "--bare", "-b", "main"]);
+    git(tmp.path(), &["clone", bare.to_str().unwrap(), "alice"]);
+    git(&alice, &["config", "user.name", "Alice"]);
+    git(&alice, &["config", "user.email", "alice@example.com"]);
+    std::fs::write(alice.join("a.txt"), "1").unwrap();
+    git(&alice, &["add", "."]);
+    git(&alice, &["commit", "-m", "init"]);
+    git(&alice, &["push", "-u", "origin", "main"]);
+
+    let st = make_test_app_state(
+        tmp.path(),
+        tmp.path().join("notified.json"),
+        Arc::new(RecordingToast::default()),
+    );
+
+    let resp = delete_notification_handler(
+        State(st),
+        HeaderMap::new(),
+        Json(DeleteNotificationBody {
+            repo: alice.to_string_lossy().to_string(),
+            remote: None,
+            ping_id: "01NONEXISTENT0000000000000".to_string(),
+        }),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn t13_08_routes_reject_repo_outside_configured_roots() {
+    let tmp = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    let st = make_test_app_state(
+        tmp.path(),
+        tmp.path().join("notified.json"),
+        Arc::new(RecordingToast::default()),
+    );
+
+    let resp_authors = authors_handler(
+        State(Arc::clone(&st)),
+        HeaderMap::new(),
+        Query(RepoQuery {
+            repo: outside.path().to_string_lossy().to_string(),
+            remote: None,
+        }),
+    )
+    .await;
+    assert_eq!(resp_authors.status(), StatusCode::FORBIDDEN);
+
+    let resp_unc = send_notification_handler(
+        State(st),
+        HeaderMap::new(),
+        Json(SendNotificationBody {
+            repo: r"\\evil-server\share\repo".to_string(),
+            remote: None,
+            branch: "main".to_string(),
+            to: vec!["bob@example.com".to_string()],
+            message: "hi".to_string(),
+        }),
+    )
+    .await;
+    assert_eq!(resp_unc.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn cr04_in_flight_guard_releases_on_dropped_future() {
+    let tmp = TempDir::new().unwrap();
+    let bare = tmp.path().join("remote.git");
+    let alice = tmp.path().join("alice");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "--bare", "-b", "main"]);
+    git(tmp.path(), &["clone", bare.to_str().unwrap(), "alice"]);
+    git(&alice, &["config", "user.name", "Alice"]);
+    git(&alice, &["config", "user.email", "alice@example.com"]);
+    std::fs::write(alice.join("a.txt"), "1").unwrap();
+    git(&alice, &["add", "."]);
+    git(&alice, &["commit", "-m", "init"]);
+    git(&alice, &["push", "-u", "origin", "main"]);
+
+    let mgr = Arc::new(NotificationManager::with_deps(
+        tmp.path().join("notified.json"),
+        Arc::new(RecordingToast::default()),
+    ));
+    let cfg = ScannerConfig::default();
+    let repo = RepoInfo {
+        name: "alice".into(),
+        path: alice.to_string_lossy().to_string(),
+        is_worktree: false,
+    };
+
+    // Abort/drop poll_single_repo mid-flight
+    {
+        let mgr_clone = Arc::clone(&mgr);
+        let r = repo.clone();
+        let c = cfg.clone();
+        let handle = tokio::spawn(async move {
+            mgr_clone.poll_single_repo(&r, &c, false, false).await;
+        });
+        tokio::task::yield_now().await;
+        handle.abort();
+        let _ = handle.await;
+    }
+
+    // Subsequent poll MUST NOT be permanently wedged in `in_flight`
+    send_ping(
+        &alice,
+        "origin",
+        DEFAULT_REF_NAMESPACE,
+        SendPingRequest {
+            to: vec!["alice@example.com".into()],
+            branch: "main".into(),
+            message: "after abort".into(),
+        },
+        &[],
+    )
+    .await
+    .unwrap();
+
+    mgr.poll_repos_now(&[repo], &cfg, false).await;
+    let snap = mgr.snapshot().await;
+    assert_eq!(snap.inbox.len(), 1, "repo polling must not remain wedged");
+}
+
+#[tokio::test]
+async fn in03_self_ping_done_suppresses_toast() {
+    let tmp = TempDir::new().unwrap();
+    let bare = tmp.path().join("remote.git");
+    let alice = tmp.path().join("alice");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "--bare", "-b", "main"]);
+    git(tmp.path(), &["clone", bare.to_str().unwrap(), "alice"]);
+    git(&alice, &["config", "user.name", "Alice"]);
+    git(&alice, &["config", "user.email", "alice@example.com"]);
+    std::fs::write(alice.join("a.txt"), "1").unwrap();
+    git(&alice, &["add", "."]);
+    git(&alice, &["commit", "-m", "init"]);
+    git(&alice, &["push", "-u", "origin", "main"]);
+
+    let ping = send_ping(
+        &alice,
+        "origin",
+        DEFAULT_REF_NAMESPACE,
+        SendPingRequest {
+            to: vec!["alice@example.com".into()],
+            branch: "main".into(),
+            message: "self ping".into(),
+        },
+        &[],
+    )
+    .await
+    .unwrap();
+
+    publish_ack(
+        &alice,
+        "origin",
+        DEFAULT_REF_NAMESPACE,
+        AckRequest {
+            ping_id: ping.id.clone(),
+            status: AckStatus::Done,
+            reply: Some("self done".into()),
+        },
+        &[],
+        None,
+    )
+    .await
+    .unwrap();
+
+    let toast = Arc::new(RecordingToast::default());
+    let mgr = Arc::new(NotificationManager::with_deps(
+        tmp.path().join("notified.json"),
+        toast.clone(),
+    ));
+    mgr.set_focus(false, false).await;
+    let cfg = ScannerConfig::default();
+    let repo = RepoInfo {
+        name: "alice".into(),
+        path: alice.to_string_lossy().to_string(),
+        is_worktree: false,
+    };
+    mgr.poll_repos_now(&[repo], &cfg, false).await;
+    let events = toast.events.lock().unwrap();
+    assert!(
+        !events.iter().any(|e| e.title.starts_with("Done ·")),
+        "self-ping Done must not emit toast to self: {events:?}"
+    );
 }
