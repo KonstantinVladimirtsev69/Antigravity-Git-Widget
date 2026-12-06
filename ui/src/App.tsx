@@ -39,14 +39,14 @@ export default function App() {
   const [error, setError] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [showRemoteForm, setShowRemoteForm] = useState(false);
-  const [notifyMode, setNotifyMode] = useState<'push_and_notify' | 'notify' | null>(null);
+  const [showNotifyModal, setShowNotifyModal] = useState(false);
 
   const clearMessages = useCallback(() => { setNotice(''); setError(''); }, []);
 
   const updater = useAppUpdater();
   const onCloneSuccessRef = useRef<(targetPath: string) => void>(() => {});
   const clone = useClone((targetPath) => onCloneSuccessRef.current(targetPath));
-  const data = useRepoData(busy, showSettings || showRemoteForm || updater.modalOpen || clone.modalOpen || notifyMode !== null, setError, clearMessages);
+  const data = useRepoData(busy, showSettings || showRemoteForm || updater.modalOpen || clone.modalOpen || showNotifyModal, setError, clearMessages);
   const notifications = useNotifications(data.selectedRepo);
   onCloneSuccessRef.current = (targetPath: string) => {
     data.addAdHocRepo(targetPath);
@@ -112,7 +112,7 @@ export default function App() {
   };
 
   const { handleSubmitNotify, handleFetchAndCheckoutNotification } = useNotificationActions({
-    selectedRepo, status, selectedRemote: data.selectedRemote, notifyMode,
+    selectedRepo, status, selectedRemote: data.selectedRemote,
     setBusy, setNotice, setAutoMatched: data.setAutoMatched, setSelectedRepo: data.setSelectedRepo,
     activeRepoRef: data.activeRepoRef, refreshRepoData: data.refreshRepoData,
     refreshNotifications: notifications.refresh, runSimple: flow.runSimple, setDirtyPrompt: flow.setDirtyPrompt,
@@ -126,7 +126,6 @@ export default function App() {
         status={status}
         selectedRemote={data.selectedRemote}
         githubUrl={data.graphData?.github_url ?? null}
-        autoMatched={data.autoMatched}
         tab={data.tab}
         diffCount={diffCount}
         busy={busy}
@@ -149,8 +148,10 @@ export default function App() {
         updater={updater}
         clone={clone}
         notifications={notifications}
-        notifyMode={notifyMode}
+        showNotifyModal={showNotifyModal}
         currentBranch={status?.branch ?? ''}
+        isPublished={status?.upstream != null}
+        ahead={status?.ahead ?? 0}
         selectedRemote={data.selectedRemote}
         showSettings={showSettings}
         showRemoteForm={showRemoteForm}
@@ -159,7 +160,8 @@ export default function App() {
         repos={data.repos}
         config={data.config}
         busy={busy}
-        onCloseNotify={() => setNotifyMode(null)}
+        onOpenNotify={() => setShowNotifyModal(true)}
+        onCloseNotify={() => setShowNotifyModal(false)}
         onSubmitNotify={handleSubmitNotify}
         onFetchAndCheckoutNotification={handleFetchAndCheckoutNotification}
         onCloseSettings={() => setShowSettings(false)}
@@ -227,8 +229,7 @@ export default function App() {
             onPull={() => void flow.executeGuarded('pull', data.selectedRemote || null, { mode: 'fail_if_dirty' })}
             onPullBoth={() => void flow.handlePullBoth()}
             onPush={() => void flow.handlePushClick(() => setShowRemoteForm(true))}
-            onPushAndNotify={() => setNotifyMode('push_and_notify')}
-            onNotify={() => setNotifyMode('notify')}
+            onNotify={() => setShowNotifyModal(true)}
             onMergeDirToggle={() => flow.setMergeDir((d) => (d === 'current_into_target' ? 'into_current' : 'current_into_target'))}
             onMergeTargetChange={data.setMergeTarget} onIntegrationModeChange={flow.handleIntegrationModeChange}
             onIntegrate={() => void flow.handleIntegrateClick()}

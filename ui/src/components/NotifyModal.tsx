@@ -5,19 +5,21 @@ import type { RepoAuthor } from '../types';
 const MAX_MESSAGE_CHARS = 500;
 
 interface NotifyModalProps {
-  mode: 'push_and_notify' | 'notify';
   repo: string;
   branch: string;
   remote?: string;
+  isPublished: boolean;
+  ahead: number;
   busy: boolean;
-  onSubmit: (recipients: string[], message: string) => Promise<void>;
+  onSubmit: (recipients: string[], message: string, pushBeforeNotify: boolean) => Promise<void>;
   onClose: () => void;
 }
 
 export function NotifyModal({
-  mode,
   repo,
   branch,
+  isPublished,
+  ahead,
   busy,
   onSubmit,
   onClose,
@@ -28,6 +30,7 @@ export function NotifyModal({
   const [selected, setSelected] = useState<string[]>([]);
   const [manualEmail, setManualEmail] = useState('');
   const [message, setMessage] = useState('');
+  const [pushBeforeNotify, setPushBeforeNotify] = useState(!isPublished);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -92,7 +95,7 @@ export function NotifyModal({
     setSubmitting(true);
     setFormError('');
     try {
-      await onSubmit(selected, message);
+      await onSubmit(selected, message, pushBeforeNotify);
       onClose();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -110,9 +113,7 @@ export function NotifyModal({
   return (
     <div className="gw-card gw-stack" style={{ borderColor: 'var(--gw-accent, #60a5fa)' }}>
       <div className="gw-between">
-        <div style={{ fontWeight: 600 }}>
-          {mode === 'push_and_notify' ? 'Push & Notify' : 'Notify Teammates'}
-        </div>
+        <div style={{ fontWeight: 600 }}>Notify Teammates</div>
         <span className="gw-badge">{branch}</span>
       </div>
 
@@ -236,6 +237,22 @@ export function NotifyModal({
         </div>
       )}
 
+      <label className="gw-row" style={{ fontSize: 12, cursor: 'pointer', gap: 6 }}>
+        <input
+          type="checkbox"
+          checked={pushBeforeNotify}
+          disabled={busy || submitting}
+          onChange={(e) => setPushBeforeNotify(e.target.checked)}
+        />
+        <span>
+          {!isPublished
+            ? 'Publish branch before notifying'
+            : ahead > 0
+              ? `Push before notifying (↑${ahead})`
+              : 'Push before notifying'}
+        </span>
+      </label>
+
       <div className="gw-row" style={{ justifyContent: 'flex-end' }}>
         <button type="button" className="gw-btn" disabled={submitting} onClick={onClose}>
           Cancel
@@ -248,8 +265,10 @@ export function NotifyModal({
         >
           {submitting
             ? 'Sending...'
-            : mode === 'push_and_notify'
-              ? 'Push & Notify'
+            : pushBeforeNotify
+              ? !isPublished
+                ? 'Publish & Notify'
+                : 'Push & Notify'
               : 'Send Notification'}
         </button>
       </div>

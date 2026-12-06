@@ -7,7 +7,6 @@ interface NotificationActionsParams {
   selectedRepo: string;
   status: RepoStatus | null;
   selectedRemote: string;
-  notifyMode: 'push_and_notify' | 'notify' | null;
   setBusy: (v: boolean) => void;
   setNotice: (v: string) => void;
   setAutoMatched: (v: boolean) => void;
@@ -22,10 +21,14 @@ interface NotificationActionsParams {
 }
 
 export function useNotificationActions(p: NotificationActionsParams) {
-  const handleSubmitNotify = async (recipients: string[], message: string) => {
+  const handleSubmitNotify = async (
+    recipients: string[],
+    message: string,
+    pushBeforeNotify: boolean,
+  ) => {
     if (!p.selectedRepo || !p.status) return;
     const remote = p.selectedRemote || undefined;
-    if (p.notifyMode === 'push_and_notify') {
+    if (pushBeforeNotify) {
       const ok = await p.runSimple(() =>
         p.status!.upstream
           ? api.push(p.selectedRepo, remote)

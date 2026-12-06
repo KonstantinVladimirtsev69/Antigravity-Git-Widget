@@ -9,7 +9,6 @@ interface HeaderBarProps {
   status: RepoStatus | null;
   selectedRemote: string;
   githubUrl?: string | null;
-  autoMatched: boolean;
   tab: 'flow' | 'diff';
   diffCount: number;
   busy: boolean;
@@ -34,7 +33,6 @@ export function HeaderBar({
   status,
   selectedRemote,
   githubUrl,
-  autoMatched,
   tab,
   diffCount,
   busy,
@@ -141,20 +139,11 @@ export function HeaderBar({
         </div>
       )}
 
-      {status &&
-        (status.ahead > 0 || status.behind > 0 || status.is_dirty || status.is_merging || autoMatched) && (
-          <div className="gw-between">
-            <div className="gw-row" style={{ flexWrap: 'wrap' }}>
-              {status.ahead > 0 && <span className="gw-badge gw-badge-ok">↑{status.ahead}</span>}
-              {status.behind > 0 && <span className="gw-badge gw-badge-warn">↓{status.behind}</span>}
-              {status.is_dirty && (
-                <span className="gw-badge gw-badge-warn">dirty ({status.changes.length})</span>
-              )}
-              {status.is_merging && <span className="gw-badge gw-badge-danger">CONFLICT</span>}
-            </div>
-            {autoMatched && <span className="gw-badge">Auto</span>}
-          </div>
-        )}
+      {status?.is_merging && (
+        <div className="gw-row">
+          <span className="gw-badge gw-badge-danger">CONFLICT</span>
+        </div>
+      )}
 
       <div className="gw-tabs">
         <button

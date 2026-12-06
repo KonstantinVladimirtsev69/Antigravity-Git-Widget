@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { NotificationItem, NotificationsSnapshot } from '../types';
+import { SentNotificationCard } from './SentNotificationCard';
 
 const MAX_REPLY_CHARS = 500;
 
@@ -7,6 +8,8 @@ interface NotificationsModalProps {
   snapshot: NotificationsSnapshot;
   polling: boolean;
   busyId: string | null;
+  canNotify?: boolean;
+  onOpenNotify?: () => void;
   onRefresh: () => void;
   onMarkSeen: (repo: string, pingId: string) => void;
   onMarkDone: (repo: string, pingId: string, reply?: string) => Promise<void>;
@@ -25,6 +28,8 @@ export function NotificationsModal({
   snapshot,
   polling,
   busyId,
+  canNotify = false,
+  onOpenNotify,
   onRefresh,
   onMarkSeen,
   onMarkDone,
@@ -36,6 +41,14 @@ export function NotificationsModal({
   const [replyOpenId, setReplyOpenId] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [actionError, setActionError] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   // Auto-mark unread Inbox pings as Seen when viewed (idempotent)
   useEffect(() => {
@@ -90,39 +103,76 @@ export function NotificationsModal({
   };
 
   return (
-    <div className="gw-card gw-stack" style={{ borderColor: 'var(--gw-accent, #60a5fa)' }}>
-      <div className="gw-between">
-        <div className="gw-row" style={{ gap: 6 }}>
-          <button
-            type="button"
-            className={`gw-btn gw-btn-xs ${tab === 'inbox' ? 'gw-btn-primary' : ''}`}
-            onClick={() => setTab('inbox')}
-          >
-            Inbox ({snapshot.inbox.length})
-          </button>
-          <button
-            type="button"
-            className={`gw-btn gw-btn-xs ${tab === 'sent' ? 'gw-btn-primary' : ''}`}
-            onClick={() => setTab('sent')}
-          >
-            Sent ({snapshot.sent.length})
-          </button>
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 50,
+        background: 'rgba(0, 0, 0, 0.35)',
+        padding: '44px 10px 10px',
+        display: 'flex',
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+      }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="gw-card gw-stack"
+        style={{
+          width: '100%',
+          maxHeight: 'calc(100vh - 58px)',
+          borderColor: 'var(--gw-accent, #60a5fa)',
+          boxShadow: '0 12px 32px rgba(0, 0, 0, 0.55)',
+          overflow: 'hidden',
+        }}
+      >
+        <div className="gw-between">
+          <div className="gw-row" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className={`gw-btn gw-btn-xs ${tab === 'inbox' ? 'gw-btn-primary' : ''}`}
+              onClick={() => setTab('inbox')}
+            >
+              Inbox ({snapshot.inbox.length})
+            </button>
+            <button
+              type="button"
+              className={`gw-btn gw-btn-xs ${tab === 'sent' ? 'gw-btn-primary' : ''}`}
+              onClick={() => setTab('sent')}
+            >
+              Sent ({snapshot.sent.length})
+            </button>
+          </div>
+          <div className="gw-row" style={{ gap: 4 }}>
+            {canNotify && onOpenNotify && (
+              <button
+                type="button"
+                className="gw-btn gw-btn-xs gw-btn-primary"
+                onClick={() => {
+                  onClose();
+                  onOpenNotify();
+                }}
+                title="Notify teammates about current branch"
+              >
+                + Notify
+              </button>
+            )}
+            <button
+              type="button"
+              className="gw-btn gw-btn-xs"
+              disabled={polling}
+              onClick={onRefresh}
+              title="Poll all repositories now"
+            >
+              {polling ? '...' : '↻'}
+            </button>
+            <button type="button" className="gw-btn gw-btn-xs" onClick={onClose} title="Close">
+              ×
+            </button>
+          </div>
         </div>
-        <div className="gw-row" style={{ gap: 4 }}>
-          <button
-            type="button"
-            className="gw-btn gw-btn-xs"
-            disabled={polling}
-            onClick={onRefresh}
-            title="Poll all repositories now"
-          >
-            {polling ? 'Polling...' : '↻ Poll'}
-          </button>
-          <button type="button" className="gw-btn gw-btn-xs" onClick={onClose}>
-            Close
-          </button>
-        </div>
-      </div>
 
       {snapshot.repos_missing_email.length > 0 && (
         <div
@@ -241,61 +291,16 @@ export function NotificationsModal({
         )}
 
         {tab === 'sent' &&
-          snapshot.sent.map((item) => {
-            const isBusy = busyId === item.id;
-            return (
-              <div
-                key={item.id}
-                className="gw-stack"
-                style={{
-                  padding: 8,
-                  borderRadius: 6,
-                  border: '1px solid var(--gw-border)',
-                  gap: 5,
-                }}
-              >
-                <div className="gw-between">
-                  <div className="gw-row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                    <span className="gw-badge">{item.repo_name}</span>
-                    <span className="gw-badge gw-badge-ok">{item.branch}</span>
-                  </div>
-                  <span className="gw-muted" style={{ fontSize: 10 }}>
-                    {formatShortTime(item.created_at)}
-                  </span>
-                </div>
-                {item.message && <div style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>{item.message}</div>}
-                <div className="gw-stack" style={{ gap: 3 }}>
-                  {item.recipients.map((r) => (
-                    <div key={r.email} style={{ fontSize: 11 }}>
-                      <span className="gw-muted">{r.email}:</span>{' '}
-                      <span
-                        className={`gw-badge ${
-                          r.status === 'done'
-                            ? 'gw-badge-ok'
-                            : r.status === 'seen'
-                              ? ''
-                              : 'gw-badge-warn'
-                        }`}
-                      >
-                        {r.status === 'done' ? 'Done' : r.status === 'seen' ? 'Seen' : 'Pending'}
-                      </span>
-                      {r.reply && <span style={{ marginLeft: 6 }}>— {r.reply}</span>}
-                    </div>
-                  ))}
-                </div>
-                <div className="gw-row" style={{ justifyContent: 'flex-end' }}>
-                  <button
-                    type="button"
-                    className="gw-btn gw-btn-xs"
-                    disabled={isBusy}
-                    onClick={() => void handleDelete(item)}
-                  >
-                    {isBusy ? 'Deleting...' : 'Delete / Archive'}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+          snapshot.sent.map((item) => (
+            <SentNotificationCard
+              key={item.id}
+              item={item}
+              busy={busyId === item.id}
+              timeLabel={formatShortTime(item.created_at)}
+              onDelete={handleDelete}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );

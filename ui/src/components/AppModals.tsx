@@ -12,8 +12,10 @@ interface AppModalsProps {
   updater: ReturnType<typeof useAppUpdater>;
   clone: ReturnType<typeof useClone>;
   notifications: ReturnType<typeof useNotifications>;
-  notifyMode: 'push_and_notify' | 'notify' | null;
+  showNotifyModal: boolean;
   currentBranch: string;
+  isPublished: boolean;
+  ahead: number;
   selectedRemote: string;
   showSettings: boolean;
   showRemoteForm: boolean;
@@ -22,8 +24,9 @@ interface AppModalsProps {
   repos: RepoInfo[];
   config: ScannerConfig;
   busy: boolean;
+  onOpenNotify: () => void;
   onCloseNotify: () => void;
-  onSubmitNotify: (recipients: string[], message: string) => Promise<void>;
+  onSubmitNotify: (recipients: string[], message: string, pushBeforeNotify: boolean) => Promise<void>;
   onFetchAndCheckoutNotification: (item: NotificationItem) => Promise<void>;
   onCloseSettings: () => void;
   onOpenUpdateFromSettings: () => void;
@@ -46,8 +49,10 @@ export function AppModals({
   updater,
   clone,
   notifications,
-  notifyMode,
+  showNotifyModal,
   currentBranch,
+  isPublished,
+  ahead,
   selectedRemote,
   showSettings,
   showRemoteForm,
@@ -56,6 +61,7 @@ export function AppModals({
   repos,
   config,
   busy,
+  onOpenNotify,
   onCloseNotify,
   onSubmitNotify,
   onFetchAndCheckoutNotification,
@@ -105,6 +111,8 @@ export function AppModals({
           snapshot={notifications.snapshot}
           polling={notifications.polling}
           busyId={notifications.busyId}
+          canNotify={Boolean(selectedRepo && currentBranch && existingRemotes.length > 0)}
+          onOpenNotify={onOpenNotify}
           onRefresh={() => void notifications.pollNow()}
           onMarkSeen={(r, id) => void notifications.markSeen(r, id)}
           onMarkDone={notifications.markDone}
@@ -114,12 +122,13 @@ export function AppModals({
         />
       )}
 
-      {notifyMode && selectedRepo && currentBranch && (
+      {showNotifyModal && selectedRepo && currentBranch && (
         <NotifyModal
-          mode={notifyMode}
           repo={selectedRepo}
           branch={currentBranch}
           remote={selectedRemote || undefined}
+          isPublished={isPublished}
+          ahead={ahead}
           busy={busy}
           onSubmit={onSubmitNotify}
           onClose={onCloseNotify}
