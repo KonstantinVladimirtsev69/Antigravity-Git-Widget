@@ -1,7 +1,10 @@
 //! Pure-Git commit-backed ref transport for team notifications.
 
 use super::{
-    git_exec::{get_repo_user_email, get_repo_user_name, run_git_notif, run_git_notif_raw},
+    git_exec::{
+        get_repo_user_email, get_repo_user_name, run_git_notif, run_git_notif_raw,
+        run_git_notif_with_env,
+    },
     types::{
         normalize_namespace, normalize_recipients, recipient_hash, validate_ping_id,
         validate_text_limit, AckPayload, AckRequest, LocalNotifications, Participant, PingPayload,
@@ -22,6 +25,7 @@ async fn build_single_file_commit(
     json_bytes: &[u8],
     parent_sha: Option<&str>,
     commit_msg: &str,
+    author: &Participant,
 ) -> Result<String> {
     let blob_out = run_git_notif(
         repo_path,
@@ -47,9 +51,23 @@ async fn build_single_file_commit(
         args.push("-p");
         args.push(parent);
     }
-    let commit_out = run_git_notif(
+    let author_name = {
+        let trimmed = author.name.trim();
+        if trimmed.is_empty() { "Unknown" } else { trimmed }
+    };
+    let author_email = author.email.trim();
+    // Pass explicit author/committer identity so `git commit-tree` works on clean CI runners
+    // or repos without `user.email`/`user.name` when identity came from aliases or matched recipient.
+    let envs = [
+        ("GIT_AUTHOR_NAME", author_name),
+        ("GIT_AUTHOR_EMAIL", author_email),
+        ("GIT_COMMITTER_NAME", author_name),
+        ("GIT_COMMITTER_EMAIL", author_email),
+    ];
+    let commit_out = run_git_notif_with_env(
         repo_path,
         &args,
+        &envs,
         Some(commit_msg.as_bytes()),
         LOCAL_TIMEOUT_SECS,
     )
@@ -98,6 +116,7 @@ pub async fn send_ping(
         &json_bytes,
         None,
         &format!("git-widget ping {}", payload.id),
+        &payload.from,
     )
     .await?;
 
@@ -171,6 +190,7 @@ pub async fn publish_ack(
         &json_bytes,
         prev_sha.as_deref(),
         &format!("git-widget ack {}", payload.ping_id),
+        &payload.by,
     )
     .await?;
 
