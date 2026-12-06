@@ -10,9 +10,10 @@ use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
 
 /// Non-interactive git runner that intentionally does NOT override `GIT_SSH_COMMAND` on Windows
 /// (Spike 003 finding: overriding with bare ssh caused parallel host-key verification contention).
-pub(crate) async fn run_git_notif_raw(
+pub(crate) async fn run_git_notif_raw_env(
     repo_path: &Path,
     args: &[&str],
+    envs: &[(&str, &str)],
     stdin_bytes: Option<&[u8]>,
     timeout_secs: u64,
 ) -> Result<GitOutput> {
@@ -24,6 +25,7 @@ pub(crate) async fn run_git_notif_raw(
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_MESSAGES", "C")
         .env("GCM_INTERACTIVE", "never")
+        .envs(envs.iter().copied())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -57,13 +59,23 @@ pub(crate) async fn run_git_notif_raw(
     })
 }
 
-pub(crate) async fn run_git_notif(
+pub(crate) async fn run_git_notif_raw(
     repo_path: &Path,
     args: &[&str],
     stdin_bytes: Option<&[u8]>,
     timeout_secs: u64,
 ) -> Result<GitOutput> {
-    let out = run_git_notif_raw(repo_path, args, stdin_bytes, timeout_secs).await?;
+    run_git_notif_raw_env(repo_path, args, &[], stdin_bytes, timeout_secs).await
+}
+
+pub(crate) async fn run_git_notif_with_env(
+    repo_path: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    stdin_bytes: Option<&[u8]>,
+    timeout_secs: u64,
+) -> Result<GitOutput> {
+    let out = run_git_notif_raw_env(repo_path, args, envs, stdin_bytes, timeout_secs).await?;
     if !out.success {
         return Err(CoreError::GitFailed {
             code: out.code,
@@ -71,6 +83,15 @@ pub(crate) async fn run_git_notif(
         });
     }
     Ok(out)
+}
+
+pub(crate) async fn run_git_notif(
+    repo_path: &Path,
+    args: &[&str],
+    stdin_bytes: Option<&[u8]>,
+    timeout_secs: u64,
+) -> Result<GitOutput> {
+    run_git_notif_with_env(repo_path, args, &[], stdin_bytes, timeout_secs).await
 }
 
 /// Returns `true` if the repo has at least one configured Git remote (0ms local check).
