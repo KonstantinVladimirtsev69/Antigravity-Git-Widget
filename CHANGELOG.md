@@ -5,6 +5,20 @@ All notable changes to **Antigravity Git Widget** will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-06
+
+### Added
+- **Team Branch Notifications & Handoff (Phase 13)**:
+  - **Hosting-Independent Git Notification Protocol (`git-widget-core::notifications`)**: Stores pings (`refs/git-widget/pings/<ulid>`) and recipient acknowledgements (`refs/git-widget/acks/<ulid>/<user_hash>`) as orphan commit-tree refs without polluting `git branch` or the commit graph, with automatic fallback from `refs/git-widget` to `refs/notes/git-widget`, ULID + RFC3339 timestamps, and 14d/30d TTL garbage collection.
+  - **Background Multi-Repo Poller & Windows Toasts (`git-widget-sidecar::notifications`)**: Polls discovered repositories in parallel (`Semaphore(4)` + `JoinSet`) via Protocol v2 `git ls-remote`, fetches refs only when SHA changes, applies exponential backoff (`5m → 15m → 60m`) per failing repository, persists seen notification IDs (`notified_ids.json`), and sends native Windows Toast notifications (with focus/Mobile Web suppression and strict XML escaping).
+  - **Push Split-Button & Notify Modal (`PushSplitButton`, `NotifyModal`)**: Compacted Push actions into a single split button (`Push` / `Publish Branch` + chevron menu with `Push & Notify...` and `Notify team...`), contributor email suggestions from `git log`, multi-recipient chips, optional note, and opt-in `Publish & push before notifying` toggle.
+  - **Notifications Popover (`NotificationsModal`)**: Floating header bell popover (`Inbox` / `Sent`) with unread count badge, OS-locale timestamps, 1-click `Fetch & Checkout` (preferring `origin`, switching back to `Git Flow`, and chaining into `DirtyModal` when working tree has uncommitted changes), `Mark Seen`, `Send Done` with optional comment, and 2-step `Delete` confirmation for sent pings.
+  - **Header Cleanup & Notification Settings (`HeaderBar`, `SettingsModal`)**: Removed redundant status summary line from `HeaderBar` and added configurable notification ref namespace, polling interval, and alias emails in Settings.
+
+### Security & Fixed
+- **Audit Hardening & Input Validation**: Redacted embedded HTTPS credentials from git failure errors (`T-13-05`), blocked UNC/empty/out-of-roots repository paths (`T-13-08`), enforced strict ref-count/blob limits and ULID/email-hash integrity checks (`T-13-07`, `T-13-09`), fail-closed `404` on missing notification delete (`T-13-04`), sanitized Windows Toast XML control characters and lengths (`WR-05`), and preserved alias-matched recipient identity during acknowledgements (`CR-03`).
+- **Lifecycle & Polling Fixes**: Added atomic RAII `InFlightGuard` (`CR-04`), instant config reload propagation (`WR-03`), separate desktop focus vs mobile heartbeats (`WR-06`), self-ping `Done` toast suppression (`IN-03`), opaque accessible popovers with Escape/backdrop dismissal, and explicit error surfacing across notifications hooks.
+
 ## [0.4.0] - 2026-11-27
 
 ### Added

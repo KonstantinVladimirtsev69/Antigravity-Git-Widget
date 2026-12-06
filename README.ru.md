@@ -35,9 +35,11 @@
 ## Превью интерфейса
 
 <div align="center">
-  <img src="./docs/preview-graph.svg" alt="Git Flow, Changes & SVG Commit Graph" width="410" />
-  &nbsp;&nbsp;
-  <img src="./docs/preview-diff.svg" alt="Per-Hunk Diff Review & Ask AI" width="410" />
+  <img src="./docs/preview-flow.png" alt="Git Flow, Changes и SVG-граф коммитов" width="275" />
+  &nbsp;
+  <img src="./docs/preview-notifications.png" alt="Командные уведомления по веткам (Notify Teammates)" width="275" />
+  &nbsp;
+  <img src="./docs/preview-diff.png" alt="По-hunk'овое Diff-ревью и кнопка AI" width="275" />
 </div>
 
 ---
@@ -51,6 +53,7 @@
 | **Секция `Changes` (как в VS Code)** | Раздельные списки **Staged Changes** и **Changes** с кнопками `+` (stage), `−` (unstage), `↺` (discard), пакетными действиями, `Amend`, `Undo Last Commit` и кнопкой `✨` для генерации сообщения коммита. |
 | **SVG-граф и разработчики** | Цветной граф ветвлений/слияний, пилюли `HEAD` / `local` / `☁ remote` / `tag`, **чипы фильтрации по авторам**, статистика файлов коммита (`+ins / -del`), `Copy Hash`, `Cherry-Pick` и `GitHub ↗`. |
 | **Diff Review и связка с чатом ИИ** | Три режима: **Working** (незакоммиченные правки), **Branch** (вся ветка против базовой) и **Commits** (любой коммит из истории). Приём (`✓`) и откат (`✕`) отдельных hunk'ов + кнопка **`💬 AI`** для отправки фрагмента diff с комментарием в открытый чат. |
+| **Командные уведомления по веткам** | Хостинг-независимые пинги и handoff поверх чистого Git (`refs/git-widget/{pings,acks}/*` без засорения веток и графа). Отправка коллегам через **split-кнопку `Push ▾`** (`Push & Notify...` / `Notify teammates...`), фоновый `ls-remote` поллинг всех локальных реп, Windows Toast при свернутом окне, **1-клик `Fetch & Checkout`** (с защитой `dirty tree`) и обратка `Mark Seen` / `Send Done`. |
 | **Публикация на GitHub и PRs** | Создание нового **Public / Private** репозитория на GitHub прямо из виджета (`Create on GitHub`), привязка существующих remotes и быстрые кнопки **`+ Create PR ↗`** / **`PRs ↗`**. |
 | **Клонирование репозиториев** | Клонирование HTTPS/SSH репозиториев прямо из шапки (кнопка `Clone`): нативный проводник Windows, автозаполнение имени папки из URL, shallow clone (`--depth 1`), живой прогресс и отмена, `Open in Explorer` и добавление в проект в 1 клик (`Add to T3 Code`). |
 | **Интеграция с T3 Code** | Поддержка **T3 Code** (Desktop и Mobile Web через Tailscale): аккуратный ASAR-хук `boot.cjs`, защищённый прокси `/git-widget/*`, выдвижная панель с drag-resizer и автовосстановление хука через Task Scheduler (`--ensure-t3-patched`). |
@@ -66,7 +69,7 @@ git-widget/
 │   ├── git-widget-core/      # Ядро на Rust (безопасный runner git.exe, сканер, парсер diff/hunks, граф, создание репо на GitHub)
 │   └── git-widget-sidecar/   # HTTP-сервер на Axum + вшитый через rust-embed single-file UI + мост к Antigravity agentapi
 ├── ui/                       # React 19 + TypeScript + Vite (собирается в единый автономный index.html)
-├── docs/                     # SVG-превью интерфейса
+├── docs/                     # Скриншоты интерфейса
 └── install.ps1               # Установщик плагина в 1 команду для Windows
 ```
 

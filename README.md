@@ -35,9 +35,11 @@ Antigravity 2.0 orchestrates AI agents outside a traditional IDE, but lacks a na
 ## Preview
 
 <div align="center">
-  <img src="./docs/preview-graph.svg" alt="Git Flow, Changes & SVG Commit Graph" width="410" />
-  &nbsp;&nbsp;
-  <img src="./docs/preview-diff.svg" alt="Per-Hunk Diff Review & Ask AI" width="410" />
+  <img src="./docs/preview-flow.png" alt="Git Flow, Changes & SVG Commit Graph" width="275" />
+  &nbsp;
+  <img src="./docs/preview-notifications.png" alt="Team Branch Notifications & Push Handoff" width="275" />
+  &nbsp;
+  <img src="./docs/preview-diff.png" alt="Per-Hunk Diff Review & Ask AI" width="275" />
 </div>
 
 ---
@@ -51,6 +53,7 @@ Antigravity 2.0 orchestrates AI agents outside a traditional IDE, but lacks a na
 | **VS Code Changes** | Separate **Staged Changes** and **Changes** lists with per-file `+` (stage), `−` (unstage), `↺` (discard), bulk actions, `Amend`, `Undo Last Commit`, and `✨` AI commit message generation. |
 | **SVG Commit Graph** | Multi-lane colored SVG graph, `HEAD` / `local` / `☁ remote` / `tag` pills, **developer filter chips**, commit file stats (`+ins / -del`), `Copy Hash`, `Cherry-Pick`, and `Open on GitHub ↗`. |
 | **Diff Review & AI Chat** | Inspect **Working Tree**, **Branch Diff** (`base...HEAD`), or any historical **Commit**. Accept (`✓`) or reject (`✕`) individual hunks or whole files, or click **`💬 AI`** to send any diff snippet + question straight into the active Antigravity conversation. |
+| **Team Notifications & Handoff** | Hosting-independent pure-Git branch pings (`refs/git-widget/{pings,acks}/*` without polluting branches or the commit graph). Notify teammates via the **`Push ▾` split-button** (`Push & Notify...` / `Notify teammates...`), poll all local repos in the background (`git ls-remote`), receive Windows Toast alerts, **1-click `Fetch & Checkout`** (with dirty-tree stash safety), and reply `Mark Seen` / `Send Done`. |
 | **GitHub & Remotes** | Create a new **Public / Private** GitHub repository from inside the widget (`Create on GitHub`), link existing remotes, or open/create Pull Requests (`+ Create PR ↗`). |
 | **Repository Cloning** | Clone HTTPS/SSH repositories directly from the header (`Clone` button) with a native Windows folder picker, auto-filled repo name, shallow clone (`--depth 1`), live progress & cancellation, `Open in Explorer`, and 1-click `Add to T3 Code`. |
 | **T3 Code Integration** | Optional integration into **T3 Code** Desktop & Mobile Web (Tailscale) via non-invasive `boot.cjs` ASAR hook, `/git-widget/*` HTTP proxy, resizable docked drawer, and Task Scheduler auto-repatcher (`--ensure-t3-patched`). |
@@ -66,7 +69,7 @@ git-widget/
 │   ├── git-widget-core/      # Pure Rust Git engine (git.exe runner, scanner, diff/hunk parser, graph, safety guards)
 │   └── git-widget-sidecar/   # Axum HTTP server + rust-embed single-file UI + Antigravity agentapi bridge
 ├── ui/                       # React 19 + TypeScript + Vite (bundled into a single inline index.html)
-├── docs/                     # SVG UI previews
+├── docs/                     # Real UI screenshots
 └── install.ps1               # 1-click Windows plugin installer for Antigravity 2.0
 ```
 
