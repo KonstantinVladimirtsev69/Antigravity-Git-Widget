@@ -144,6 +144,13 @@ export const api = {
     request<OpResult>('./api/git/discard-all', { method: 'POST', body: JSON.stringify({ repo }) }),
   abortMerge: (repo: string) =>
     request<OpResult>('./api/git/abort-merge', { method: 'POST', body: JSON.stringify({ repo }) }),
+  continueMerge: (repo: string) =>
+    request<OpResult>('./api/git/continue-merge', { method: 'POST', body: JSON.stringify({ repo }) }),
+  resolveConflict: (repo: string, file: string) =>
+    request<OpResult>('./api/git/resolve-conflict', {
+      method: 'POST',
+      body: JSON.stringify({ repo, file }),
+    }),
   abortRebase: (repo: string) =>
     request<OpResult>('./api/git/abort-rebase', { method: 'POST', body: JSON.stringify({ repo }) }),
   continueRebase: (repo: string) =>

@@ -5,6 +5,7 @@ interface NoticeFooterProps {
   error: string;
   fetchWarning?: string | null;
   onClearNotice: () => void;
+  onClearError?: () => void;
   onRetryFetch?: () => void;
   onDismissFetchWarning?: () => void;
 }
@@ -14,6 +15,7 @@ export function NoticeFooter({
   error,
   fetchWarning,
   onClearNotice,
+  onClearError,
   onRetryFetch,
   onDismissFetchWarning,
 }: NoticeFooterProps) {
@@ -63,8 +65,21 @@ export function NoticeFooter({
         </div>
       )}
       {error && (
-        <div className="gw-card" style={{ borderColor: 'rgba(239, 68, 68, 0.45)', color: '#fca5a5' }}>
-          {error}
+        <div
+          className="gw-card gw-between"
+          style={{ borderColor: 'rgba(239, 68, 68, 0.45)', color: '#fca5a5', alignItems: 'flex-start' }}
+        >
+          <div style={{ whiteSpace: 'pre-wrap', flex: 1 }}>{error}</div>
+          {onClearError && (
+            <button
+              type="button"
+              className="gw-btn gw-btn-xs"
+              style={{ marginLeft: 6 }}
+              onClick={onClearError}
+            >
+              ✕
+            </button>
+          )}
         </div>
       )}
     </>

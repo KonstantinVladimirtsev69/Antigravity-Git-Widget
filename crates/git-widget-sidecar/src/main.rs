@@ -35,9 +35,9 @@ use git_widget_sidecar::{
     },
     graph_routes::{commit_details_handler, graph_handler, prs_handler, suggest_commit_handler},
     integrate_routes::{
-        abort_rebase_handler, continue_rebase_handler, integrate_handler,
-        preview_integrate_handler, pull_both_handler, save_integration_mode_handler,
-        scan_sync_handler,
+        abort_rebase_handler, continue_merge_handler, continue_rebase_handler, integrate_handler,
+        preview_integrate_handler, pull_both_handler, resolve_conflict_handler,
+        save_integration_mode_handler, scan_sync_handler,
     },
     notifications::{
         ack_notification_handler, authors_handler, delete_notification_handler, focus_handler,
@@ -170,6 +170,8 @@ async fn run_server(port: u16, port_file: Option<PathBuf>, is_serve_mode: bool) 
         .route("/api/git/unstage-all", post(unstage_all_handler))
         .route("/api/git/discard-all", post(discard_all_handler))
         .route("/api/git/abort-merge", post(abort_merge_handler))
+        .route("/api/git/continue-merge", post(continue_merge_handler))
+        .route("/api/git/resolve-conflict", post(resolve_conflict_handler))
         .route("/api/git/preview-merge", post(preview_merge_handler))
         .route("/api/git/preview-push", post(preview_push_handler))
         .route("/api/git/send-conflict-to-chat", post(send_conflict_to_chat_handler))

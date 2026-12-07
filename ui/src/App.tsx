@@ -234,6 +234,8 @@ export default function App() {
 
           <ConflictBanner
             status={status} busy={busy} onSendConflict={() => void flow.sendConflict()}
+            onResolveConflict={(file) => void flow.runSimple(() => api.resolveConflict(selectedRepo, file))}
+            onCompleteMerge={() => void flow.runSimple(() => api.continueMerge(selectedRepo))}
             onContinueRebase={() => void flow.runSimple(() => api.continueRebase(selectedRepo))}
             onAbortRebase={() => void flow.runSimple(() => api.abortRebase(selectedRepo))}
             onAbortMerge={() => void flow.runSimple(() => api.abortMerge(selectedRepo))}
@@ -281,6 +283,7 @@ export default function App() {
       <NoticeFooter
         notice={notice} error={error} fetchWarning={data.fetchWarning}
         onClearNotice={() => setNotice('')}
+        onClearError={() => setError('')}
         onRetryFetch={() => { if (data.selectedRemote) void data.switchRemote(data.selectedRemote); }}
         onDismissFetchWarning={data.clearFetchWarning}
       />

@@ -1,6 +1,7 @@
 //! Git workflow operations: checkout, fetch, pull, merge, push, stash, commit.
 
 use crate::{
+    conflict::ensure_no_active_conflict,
     error::{CoreError, Result},
     git_cli::{run_git, run_git_raw, LOCAL_TIMEOUT_SECS, NETWORK_TIMEOUT_SECS},
     status::get_status,
@@ -18,6 +19,11 @@ pub struct OpResult {
 
 pub async fn checkout_branch(repo_path: &Path, branch: &str) -> Result<OpResult> {
     let b = validate_ref_name(branch, "branch")?;
+    if let Ok(st) = get_status(repo_path).await {
+        if st.branch != b {
+            ensure_no_active_conflict(&st, "switch branches")?;
+        }
+    }
     let out = run_git(repo_path, &["checkout", b], LOCAL_TIMEOUT_SECS).await?;
     Ok(OpResult {
         success: true,
@@ -105,6 +111,8 @@ pub async fn pull_current(repo_path: &Path) -> Result<OpResult> {
 
 pub async fn merge_branch(repo_path: &Path, source_branch: &str) -> Result<OpResult> {
     let src = validate_ref_name(source_branch, "source_branch")?;
+    let st_before = get_status(repo_path).await?;
+    ensure_no_active_conflict(&st_before, "merge branch")?;
     let out = run_git_raw(repo_path, &["merge", src], LOCAL_TIMEOUT_SECS).await?;
     if out.success {
         return Ok(OpResult {
@@ -235,6 +243,8 @@ pub async fn discard_all(repo_path: &Path) -> Result<OpResult> {
 }
 
 pub async fn stash_save(repo_path: &Path, message: Option<&str>) -> Result<OpResult> {
+    let st = get_status(repo_path).await?;
+    ensure_no_active_conflict(&st, "stash changes")?;
     let out = match message.map(str::trim).filter(|m| !m.is_empty()) {
         Some(msg) => run_git(repo_path, &["stash", "push", "-u", "-m", msg], LOCAL_TIMEOUT_SECS).await?,
         None => run_git(repo_path, &["stash", "push", "-u"], LOCAL_TIMEOUT_SECS).await?,

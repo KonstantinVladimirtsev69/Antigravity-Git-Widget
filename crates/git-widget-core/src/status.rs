@@ -2,6 +2,7 @@
 
 pub use crate::status_parser::{BranchTracking, FileChange};
 use crate::{
+    conflict::{inspect_conflict_states, ConflictFileState},
     error::{CoreError, Result},
     git_cli::{run_git, LOCAL_TIMEOUT_SECS},
     remote_focus::apply_remote_scoped_tracking,
@@ -30,6 +31,8 @@ pub struct RepoStatus {
     pub staged_changes: Vec<FileChange>,
     pub unstaged_changes: Vec<FileChange>,
     pub conflicts: Vec<String>,
+    #[serde(default)]
+    pub conflict_states: Vec<ConflictFileState>,
     pub local_branches: Vec<String>,
     pub remote_branches: Vec<String>,
     pub remotes: Vec<String>,
@@ -133,9 +136,12 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
     } else {
         fill_fallback_tracking(repo_path, &local_branches, &remote_branches, &remotes, &mut branch_tracking).await;
     }
-    let is_merging = git_dir.join("MERGE_HEAD").exists();
+    let is_merging = git_dir.join("MERGE_HEAD").exists()
+        || git_dir.join("CHERRY_PICK_HEAD").exists()
+        || git_dir.join("SQUASH_MSG").exists();
     let is_rebasing = git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists();
     let is_dirty = !changes.is_empty();
+    let conflict_states = inspect_conflict_states(repo_path, &conflicts);
 
     Ok(RepoStatus {
         branch,
@@ -150,11 +156,16 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
         staged_changes,
         unstaged_changes,
         conflicts,
+        conflict_states,
         local_branches,
         remote_branches,
         remotes,
         branch_tracking,
     })
+}
+
+pub(crate) async fn resolve_git_dir_path(repo_path: &Path) -> PathBuf {
+    resolve_git_dir(repo_path, &repo_path.join(".git")).await
 }
 
 async fn resolve_git_dir(repo_path: &Path, dot_git: &Path) -> PathBuf {

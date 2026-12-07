@@ -5,6 +5,20 @@ All notable changes to **Antigravity Git Widget** will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-07
+
+### Added
+- **In-Widget Conflict Resolution & Merge Completion (`git-widget-core::conflict`, `ConflictBanner`)**:
+  - Added per-file conflict-marker inspection (`conflict_states` in `/api/status`), `Mark Resolved` (`POST /api/git/resolve-conflict`, verifying `<<<<<<<` / `=======` / `>>>>>>>` markers are removed before `git add`), and `Complete Merge` (`POST /api/git/continue-merge`, auto-staging marker-free conflicted files and finalizing `MERGE_HEAD`, `CHERRY_PICK_HEAD`, or `SQUASH_MSG` via `git commit --no-edit`).
+  - Added `conflicts` and `conflict_states` to `useRepoData` status signatures, with faster 2.5s polling and window-focus refreshes while conflicts are active so AI or manual edits reflect immediately in the widget.
+
+### Fixed
+- **Active-Conflict Guards & Git Index Integrity (`safety`, `integrate`, `ops`, `BranchPanel`)**:
+  - Blocked `StashAndPop`, `stash_save`, `checkout_branch`, `merge_branch`, and re-integration whenever `MERGING`, `REBASING`, `CHERRY_PICK_HEAD`, `SQUASH_MSG`, or unmerged index entries are present — preventing destructive `git stash push -u` flows that fail with `error: could not write index` or silently wipe `MERGE_HEAD`.
+  - Fixed `finalize_auto_stash` to propagate `stash pop` conflicts instead of masking them as `success: true`, cleaned up `CHERRY_PICK_HEAD` and `SQUASH_MSG` in `abort_merge`, and locked branch switching/integration controls in `BranchPanel` during active conflicts.
+- **Stale Error Banner Cleanup (`NoticeFooter`, `useIntegrationFlow`)**:
+  - Added an explicit dismiss (`✕`) button to error banners in `NoticeFooter` and automatically cleared stale conflict notices/errors in `useIntegrationFlow` once conflict or merge state clears.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

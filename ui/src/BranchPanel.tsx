@@ -56,6 +56,8 @@ export function BranchPanel({
   const hasRemote = status.remotes.length > 0;
   const isPublished = status.upstream != null;
   const diverged = isDiverged(status);
+  const hasConflictState = status.is_merging || status.is_rebasing || status.conflicts.length > 0;
+  const conflictLockTitle = 'Complete or abort the active merge/rebase first';
 
   const formatTracking = (branch: string) => {
     const tr = status.branch_tracking?.[branch];
@@ -117,8 +119,9 @@ export function BranchPanel({
           value={`local:${status.branch}`}
           searchable
           options={branchOptions}
-          disabled={busy}
+          disabled={busy || hasConflictState}
           onChange={(val) => {
+            if (hasConflictState) return;
             if (val.startsWith('local:')) {
               const name = val.slice(6);
               if (name !== status.branch) onCheckoutLocal(name);
@@ -130,13 +133,20 @@ export function BranchPanel({
       </BranchCreateDelete>
 
       <div className="gw-row" style={{ flexWrap: 'wrap' }}>
-        <button className="gw-btn" style={{ flex: '1 1 70px' }} disabled={busy || !hasRemote} onClick={onFetch}>
+        <button
+          className="gw-btn"
+          style={{ flex: '1 1 70px' }}
+          disabled={busy || !hasRemote || hasConflictState}
+          title={hasConflictState ? conflictLockTitle : undefined}
+          onClick={onFetch}
+        >
           Fetch
         </button>
         <button
           className={`gw-btn ${status.behind > 0 ? 'gw-btn-primary' : ''}`}
           style={{ flex: '1 1 70px' }}
-          disabled={busy || !hasRemote}
+          disabled={busy || !hasRemote || hasConflictState}
+          title={hasConflictState ? conflictLockTitle : undefined}
           onClick={onPull}
         >
           {status.behind > 0 ? `Pull ↓${status.behind}` : 'Pull'}
@@ -146,7 +156,7 @@ export function BranchPanel({
           isPublished={isPublished}
           ahead={status.ahead}
           selectedRemote={selectedRemote}
-          busy={busy}
+          busy={busy || hasConflictState}
           onPush={onPush}
           onNotify={onNotify}
         />
@@ -164,10 +174,13 @@ export function BranchPanel({
         <button
           type="button"
           className="gw-btn"
+          disabled={busy || hasConflictState}
           title={
-            mergeDir === 'current_into_target'
-              ? `${modeLabel}: ${status.branch} → ${mergeTarget || 'target'}`
-              : `${modeLabel}: ${mergeTarget || 'source'} → ${status.branch}`
+            hasConflictState
+              ? conflictLockTitle
+              : mergeDir === 'current_into_target'
+                ? `${modeLabel}: ${status.branch} → ${mergeTarget || 'target'}`
+                : `${modeLabel}: ${mergeTarget || 'source'} → ${status.branch}`
           }
           onClick={onMergeDirToggle}
         >
@@ -182,18 +195,24 @@ export function BranchPanel({
               label: b,
               sub: formatTracking(b),
             }))}
-            disabled={busy}
+            disabled={busy || hasConflictState}
             onChange={onMergeTargetChange}
           />
         </div>
         <IntegrateSplitButton
           mode={integrationMode}
-          disabled={busy || !mergeTarget}
+          disabled={busy || !mergeTarget || hasConflictState}
           hasUnpulled={unpulledItems.length > 0}
           onModeChange={onIntegrationModeChange}
           onExecute={onIntegrate}
         />
       </div>
+
+      {hasConflictState && (
+        <div className="gw-muted" style={{ fontSize: 11, color: '#fcd34d' }}>
+          {status.is_rebasing ? 'Rebase' : 'Merge'} in progress on <strong>{status.branch}</strong> — complete or abort below before switching branches.
+        </div>
+      )}
 
       {(scanningSync || unpulledItems.length > 0) && mergeTarget && (
         <div className="gw-sync-banner">
