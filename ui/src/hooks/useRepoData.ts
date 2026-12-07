@@ -20,10 +20,14 @@ export interface RefreshOptions {
 }
 
 function statusSignature(st: RepoStatus): string {
+  const conflictSig = (st.conflict_states ?? [])
+    .map((c) => `${c.path}:${c.has_markers ? 1 : 0}`)
+    .join(',');
   return [
     st.branch, st.upstream ?? '', st.configured_upstream ?? '',
     st.ahead, st.behind, st.is_dirty, st.is_merging, st.is_rebasing,
-    st.changes.length, st.remotes.join(','), st.local_branches.join(','), st.remote_branches.join(','),
+    st.changes.length, st.conflicts.join(','), conflictSig,
+    st.remotes.join(','), st.local_branches.join(','), st.remote_branches.join(','),
   ].join('|');
 }
 
@@ -228,15 +232,25 @@ export function useRepoData(
     void refreshRepoData(selectedRepo, { commitHash: '', author: '', remote: saved });
   }, [selectedRepo]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const inConflictState = Boolean(
+    status && (status.is_merging || status.is_rebasing || status.conflicts.length > 0),
+  );
+
   useEffect(() => {
     if (!selectedRepo) return;
-    const id = window.setInterval(() => {
+    const pollMs = inConflictState ? 2500 : 8000;
+    const triggerRefresh = () => {
       if (document.visibilityState === 'visible' && !busy && !modalOpen) {
         void refreshRepoData(selectedRepo, { lightweight: true });
       }
-    }, 8000);
-    return () => window.clearInterval(id);
-  }, [selectedRepo, busy, modalOpen, refreshRepoData]);
+    };
+    const id = window.setInterval(triggerRefresh, pollMs);
+    window.addEventListener('focus', triggerRefresh);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', triggerRefresh);
+    };
+  }, [selectedRepo, busy, modalOpen, inConflictState, refreshRepoData]);
 
   useEffect(() => {
     if (!selectedRepo || !status || status.remotes.length === 0) return;

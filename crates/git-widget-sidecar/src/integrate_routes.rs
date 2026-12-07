@@ -11,6 +11,7 @@ use axum::{
     response::{IntoResponse, Json, Response},
 };
 use git_widget_core::{
+    conflict::{continue_merge, resolve_conflict_file},
     integrate::{
         abort_rebase, continue_rebase, integrate_branches, preview_integration, pull_both_branches,
         scan_integration_sync, IntegrationMode,
@@ -62,6 +63,12 @@ pub struct IntegrateBody {
 #[derive(Deserialize)]
 pub struct IntegrationModeBody {
     pub mode: IntegrationMode,
+}
+
+#[derive(Deserialize)]
+pub struct ResolveConflictBody {
+    pub repo: String,
+    pub file: String,
 }
 
 pub async fn scan_sync_handler(
@@ -166,6 +173,34 @@ pub async fn continue_rebase_handler(
         return r;
     }
     match continue_rebase(Path::new(&b.repo)).await {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => map_err(e),
+    }
+}
+
+pub async fn continue_merge_handler(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(b): Json<RepoBody>,
+) -> Response {
+    if let Err(r) = check_auth(&st, &headers) {
+        return r;
+    }
+    match continue_merge(Path::new(&b.repo)).await {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => map_err(e),
+    }
+}
+
+pub async fn resolve_conflict_handler(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(b): Json<ResolveConflictBody>,
+) -> Response {
+    if let Err(r) = check_auth(&st, &headers) {
+        return r;
+    }
+    match resolve_conflict_file(Path::new(&b.repo), &b.file).await {
         Ok(res) => Json(res).into_response(),
         Err(e) => map_err(e),
     }

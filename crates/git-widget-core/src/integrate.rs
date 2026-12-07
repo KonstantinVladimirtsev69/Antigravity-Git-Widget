@@ -4,6 +4,7 @@ pub use crate::sync::{
     pull_both_branches, pull_branch, scan_integration_sync, BranchSyncState, DualBranchSync,
 };
 use crate::{
+    conflict::ensure_no_active_conflict,
     error::{CoreError, Result},
     git_cli::{run_git, run_git_raw, LOCAL_TIMEOUT_SECS},
     ops::{checkout_branch, stash_pop, OpResult},
@@ -169,6 +170,7 @@ pub async fn integrate_branches(
     }
 
     let status = get_status(repo_path).await?;
+    ensure_no_active_conflict(&status, "integrate branches")?;
     let (blocked, did_stash) = prepare_dirty_tree(repo_path, &status, strategy).await?;
     if let Some(outcome) = blocked {
         return Ok(outcome);

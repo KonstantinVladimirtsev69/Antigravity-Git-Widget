@@ -121,6 +121,11 @@ export interface FileChange {
   is_conflicted: boolean;
 }
 
+export interface ConflictFileState {
+  path: string;
+  has_markers: boolean;
+}
+
 export interface RepoStatus {
   branch: string;
   upstream: string | null;
@@ -134,6 +139,7 @@ export interface RepoStatus {
   staged_changes: FileChange[];
   unstaged_changes: FileChange[];
   conflicts: string[];
+  conflict_states?: ConflictFileState[];
   local_branches: string[];
   remote_branches: string[];
   remotes: string[];

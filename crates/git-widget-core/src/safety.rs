@@ -1,13 +1,14 @@
 //! Safety guards (dirty tree, protected main/master preview) and conflict workflow.
 
 use crate::{
+    conflict::ensure_no_active_conflict,
     error::Result,
     git_cli::{run_git, LOCAL_TIMEOUT_SECS},
     ops::{
         checkout_branch, commit_all, merge_branch, pull_remote, stash_pop, stash_save, OpResult,
     },
     remote_focus::try_set_upstream_to,
-    status::{get_status, get_status_for_remote, RepoStatus},
+    status::{get_status, get_status_for_remote, resolve_git_dir_path, RepoStatus},
     validation::validate_ref_name,
 };
 use serde::{Deserialize, Serialize};
@@ -94,7 +95,13 @@ pub(crate) async fn finalize_auto_stash(
     }
     if op_res.success && !op_res.has_conflicts {
         let pop_res = stash_pop(repo_path).await?;
-        return Ok(pop_res.success);
+        if !pop_res.success || pop_res.has_conflicts {
+            op_res.success = false;
+            op_res.has_conflicts = pop_res.has_conflicts;
+            op_res.message.push_str(&format!("\n{} (preserved in stash@{{0}})", pop_res.message));
+            return Ok(false);
+        }
+        return Ok(true);
     }
     if op_res.has_conflicts {
         op_res.message.push_str("\n(Local WIP preserved in stash@{0})");
@@ -115,6 +122,12 @@ pub async fn run_with_dirty_guard_for_remote(
         None => None,
     };
     let status = get_status(repo_path).await?;
+    let action = match kind {
+        GuardedOpKind::Checkout => "switch branches",
+        GuardedOpKind::Pull => "pull",
+        GuardedOpKind::Merge => "merge",
+    };
+    ensure_no_active_conflict(&status, action)?;
     let (blocked, did_stash) = prepare_dirty_tree(repo_path, &status, strategy).await?;
     if let Some(outcome) = blocked {
         return Ok(outcome);
@@ -229,19 +242,18 @@ pub async fn preview_push(repo_path: &Path) -> Result<ActionPreview> {
 }
 
 pub async fn abort_merge(repo_path: &Path) -> Result<OpResult> {
-    let has_merge_head = run_git(
-        repo_path,
-        &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"],
-        LOCAL_TIMEOUT_SECS,
-    )
-    .await
-    .is_ok();
-    let args = if has_merge_head {
-        &["merge", "--abort"][..]
+    let git_dir = resolve_git_dir_path(repo_path).await;
+    if git_dir.join("MERGE_HEAD").exists() {
+        run_git(repo_path, &["merge", "--abort"], LOCAL_TIMEOUT_SECS).await?;
+    } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
+        run_git(repo_path, &["cherry-pick", "--abort"], LOCAL_TIMEOUT_SECS).await?;
     } else {
-        &["reset", "--merge"][..]
-    };
-    run_git(repo_path, args, LOCAL_TIMEOUT_SECS).await?;
+        run_git(repo_path, &["reset", "--merge"], LOCAL_TIMEOUT_SECS).await?;
+        let squash_msg = git_dir.join("SQUASH_MSG");
+        if squash_msg.exists() {
+            let _ = fs::remove_file(squash_msg);
+        }
+    }
     Ok(OpResult {
         success: true,
         message: "Merge aborted".to_string(),
@@ -253,7 +265,7 @@ pub async fn abort_merge(repo_path: &Path) -> Result<OpResult> {
 pub async fn build_conflict_prompt(repo_path: &Path) -> Result<String> {
     let status = get_status(repo_path).await?;
     let mut prompt = format!(
-        "Помоги разрешить merge-конфликты в репозитории `{}` (ветка `{}`).\n\nКонфликтные файлы:\n",
+        "Помоги разрешить merge-конфликты в репозитории `{}` (текущая ветка `{}`).\nУдали маркеры конфликта (<<<<<<<, =======, >>>>>>>) в файлах ниже. После правки выполни `git add <файлы>` (или оставь для завершения в виджете). Не переключай ветку и не запускай `git stash` до завершения/отмены merge.\n\nКонфликтные файлы:\n",
         repo_path.display(),
         status.branch
     );

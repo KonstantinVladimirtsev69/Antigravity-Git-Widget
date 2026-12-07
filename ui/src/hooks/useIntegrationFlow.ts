@@ -30,7 +30,7 @@ interface FlowParams {
   mergeTarget: string;
   busy: boolean;
   setBusy: (v: boolean) => void;
-  setNotice: (v: string) => void;
+  setNotice: (v: string | ((prev: string) => string)) => void;
   setError: (v: string) => void;
   activeRepoRef: MutableRefObject<string>;
   lastFetchAtRef: MutableRefObject<number>;
@@ -63,6 +63,22 @@ export function useIntegrationFlow(params: FlowParams) {
 
   const activeRemoteRef = useRef(selectedRemote);
   activeRemoteRef.current = selectedRemote;
+  const wasInConflictRef = useRef(false);
+
+  useEffect(() => {
+    const inConflict = Boolean(
+      status && (status.is_merging || status.is_rebasing || status.conflicts.length > 0),
+    );
+    if (wasInConflictRef.current && !inConflict) {
+      setError('');
+      setNotice((prev) =>
+        /^(Merge conflict|Rebase conflict|Pull resulted in|Conflict context|Prompt sent|Copied to clipboard)/i.test(prev)
+          ? ''
+          : prev,
+      );
+    }
+    wasInConflictRef.current = inConflict;
+  }, [status?.is_merging, status?.is_rebasing, status?.conflicts.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setDualSync(null);
