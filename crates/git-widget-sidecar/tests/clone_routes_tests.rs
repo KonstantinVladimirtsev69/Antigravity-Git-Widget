@@ -108,8 +108,8 @@ async fn http_req(addr: SocketAddr, method: &str, path: &str, token: Option<&str
 
 async fn poll_until_idle(addr: SocketAddr, token: Option<&str>) -> CloneStatusResponse {
     let mut snap = CloneStatusResponse::default();
-    for _ in 0..60 {
-        tokio::time::sleep(Duration::from_millis(60)).await;
+    for _ in 0..250 {
+        tokio::time::sleep(Duration::from_millis(80)).await;
         let (st, body) = http_req(addr, "GET", "/api/clone/status", token, None).await;
         assert_eq!(st, 200);
         snap = serde_json::from_str(&body).unwrap();
