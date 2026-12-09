@@ -110,21 +110,17 @@ export function useIntegrationFlow(params: FlowParams) {
     return () => { cancelled = true; };
   }, [selectedRepo, selectedRemote, mergeTarget, status?.branch, mergeDir]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const runSimple = async (fn: () => Promise<{ message?: string }>, fallback = 'Done'): Promise<boolean> => {
+  const runSimple = async (fn: () => Promise<{ success?: boolean; message?: string }>, fallback = 'Done'): Promise<boolean> => {
     setBusy(true);
     setError('');
     setNotice('');
     try {
       const res = await fn();
+      if (res.success === false) { setError(res.message || fallback); await refreshRepoData(selectedRepo); return false; }
       setNotice(res.message || fallback);
       await refreshRepoData(selectedRepo);
       return true;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); }
   };
 
   const executeGuarded = async (kind: GuardedOpKind, target: string | null, strategy: DirtyStrategy) => {

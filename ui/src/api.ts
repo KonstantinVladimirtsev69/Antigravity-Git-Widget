@@ -151,6 +151,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ repo, file }),
     }),
+  clearIndexLock: (repo: string) =>
+    request<OpResult>('./api/git/clear-index-lock', { method: 'POST', body: JSON.stringify({ repo }) }),
   abortRebase: (repo: string) =>
     request<OpResult>('./api/git/abort-rebase', { method: 'POST', body: JSON.stringify({ repo }) }),
   continueRebase: (repo: string) =>

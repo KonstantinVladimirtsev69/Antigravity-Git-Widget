@@ -25,7 +25,7 @@ function statusSignature(st: RepoStatus): string {
     .join(',');
   return [
     st.branch, st.upstream ?? '', st.configured_upstream ?? '',
-    st.ahead, st.behind, st.is_dirty, st.is_merging, st.is_rebasing,
+    st.ahead, st.behind, st.is_dirty, st.is_merging, st.is_rebasing, st.has_index_lock ? 1 : 0,
     st.changes.length, st.conflicts.join(','), conflictSig,
     st.remotes.join(','), st.local_branches.join(','), st.remote_branches.join(','),
   ].join('|');

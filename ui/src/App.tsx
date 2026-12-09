@@ -233,7 +233,9 @@ export default function App() {
           />
 
           <ConflictBanner
-            status={status} busy={busy} onSendConflict={() => void flow.sendConflict()}
+            status={status} busy={busy} error={error} onClearError={() => setError('')}
+            onClearIndexLock={() => void flow.runSimple(() => api.clearIndexLock(selectedRepo))}
+            onSendConflict={() => void flow.sendConflict()}
             onResolveConflict={(file) => void flow.runSimple(() => api.resolveConflict(selectedRepo, file))}
             onCompleteMerge={() => void flow.runSimple(() => api.continueMerge(selectedRepo))}
             onContinueRebase={() => void flow.runSimple(() => api.continueRebase(selectedRepo))}

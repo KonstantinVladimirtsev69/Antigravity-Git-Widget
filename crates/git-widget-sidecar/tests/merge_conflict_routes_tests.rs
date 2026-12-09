@@ -8,7 +8,10 @@ use git_widget_core::{
 use git_widget_sidecar::{
     clone_routes::CloneManager,
     git_routes::guarded_handler,
-    integrate_routes::{continue_merge_handler, integrate_handler, resolve_conflict_handler},
+    integrate_routes::{
+        clear_index_lock_handler, continue_merge_handler, integrate_handler,
+        resolve_conflict_handler,
+    },
     notifications::NotificationManager,
     routes::{status_handler, AppState},
     update_routes::UpdateManager,
@@ -71,6 +74,7 @@ async fn spawn_sidecar() -> SocketAddr {
         .route("/api/git/integrate", post(integrate_handler))
         .route("/api/git/resolve-conflict", post(resolve_conflict_handler))
         .route("/api/git/continue-merge", post(continue_merge_handler))
+        .route("/api/git/clear-index-lock", post(clear_index_lock_handler))
         .with_state(make_state());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -207,4 +211,63 @@ async fn conflict_routes_enforce_markers_block_checkout_and_complete_merge() {
     assert!(!st.is_merging);
     assert!(st.conflicts.is_empty());
     assert!(st.conflict_states.is_empty());
+}
+
+#[tokio::test]
+async fn clear_index_lock_route_removes_stale_lock_and_unblocks_continue_merge() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo_lock");
+    fs::create_dir_all(&repo).unwrap();
+    git_sync(&repo, &["init", "-b", "main"]);
+    git_sync(&repo, &["config", "user.email", "test@example.com"]);
+    git_sync(&repo, &["config", "user.name", "Test User"]);
+    fs::write(repo.join("app.txt"), "base\n").unwrap();
+    git_sync(&repo, &["add", "."]);
+    git_sync(&repo, &["commit", "-m", "base"]);
+    git_sync(&repo, &["checkout", "-b", "developer"]);
+    fs::write(repo.join("app.txt"), "dev\n").unwrap();
+    git_sync(&repo, &["commit", "-am", "dev"]);
+    git_sync(&repo, &["checkout", "main"]);
+    fs::write(repo.join("app.txt"), "main\n").unwrap();
+    git_sync(&repo, &["commit", "-am", "main"]);
+    git_sync(&repo, &["checkout", "developer"]);
+
+    let addr = spawn_sidecar().await;
+    let repo_str = repo.to_string_lossy().to_string();
+
+    let _ = http_post(
+        addr,
+        "/api/git/integrate",
+        &serde_json::json!({
+            "repo": repo_str,
+            "source": "developer",
+            "target": "main",
+            "mode": IntegrationMode::Merge,
+            "strategy": { "mode": "fail_if_dirty" }
+        })
+        .to_string(),
+    )
+    .await;
+    fs::write(repo.join("app.txt"), "resolved\n").unwrap();
+    fs::write(repo.join(".git").join("index.lock"), b"").unwrap();
+
+    let (clr_code, clr_body) = http_post(
+        addr,
+        "/api/git/clear-index-lock",
+        &serde_json::json!({ "repo": repo_str }).to_string(),
+    )
+    .await;
+    assert_eq!(clr_code, 200);
+    let clr_res: OpResult = serde_json::from_str(&clr_body).unwrap();
+    assert!(clr_res.success);
+
+    let (cont_code, cont_body) = http_post(
+        addr,
+        "/api/git/continue-merge",
+        &serde_json::json!({ "repo": repo_str }).to_string(),
+    )
+    .await;
+    assert_eq!(cont_code, 200);
+    let cont_res: OpResult = serde_json::from_str(&cont_body).unwrap();
+    assert!(cont_res.success);
 }

@@ -84,6 +84,9 @@ pub async fn resolve_conflict_file(repo_path: &Path, file_path: &str) -> Result<
     })
 }
 
+const MERGE_COMMIT_TIMEOUT_SECS: u64 = 60;
+const ADD_BATCH_SIZE: usize = 50;
+
 /// Auto-stages cleanly resolved conflict files (refusing if markers remain) and completes the merge.
 pub async fn continue_merge(repo_path: &Path) -> Result<OpResult> {
     let st = get_status(repo_path).await?;
@@ -108,7 +111,15 @@ pub async fn continue_merge(repo_path: &Path) -> Result<OpResult> {
 
     for path in &st.conflicts {
         ensure_inside_repo(repo_path, path)?;
-        run_git(repo_path, &["add", "--", path], LOCAL_TIMEOUT_SECS).await?;
+    }
+    for chunk in st.conflicts.chunks(ADD_BATCH_SIZE) {
+        let mut args: Vec<&str> = Vec::with_capacity(2 + chunk.len());
+        args.push("add");
+        args.push("--");
+        for path in chunk {
+            args.push(path.as_str());
+        }
+        run_git(repo_path, &args, MERGE_COMMIT_TIMEOUT_SECS).await?;
     }
 
     let st_after = get_status(repo_path).await?;
@@ -126,7 +137,12 @@ pub async fn continue_merge(repo_path: &Path) -> Result<OpResult> {
     let has_squash_msg = git_dir.join("SQUASH_MSG").exists();
 
     let out = if has_merge_head || has_cherry_pick || has_squash_msg {
-        run_git_raw(repo_path, &["commit", "--no-edit"], LOCAL_TIMEOUT_SECS).await?
+        run_git_raw(
+            repo_path,
+            &["-c", "core.editor=true", "commit", "--no-edit"],
+            MERGE_COMMIT_TIMEOUT_SECS,
+        )
+        .await?
     } else {
         return Ok(OpResult {
             success: true,
@@ -152,8 +168,38 @@ pub async fn continue_merge(repo_path: &Path) -> Result<OpResult> {
         });
     }
 
+    let detail = out.stderr.trim();
+    let msg = if detail.is_empty() {
+        out.stdout.trim().to_string()
+    } else {
+        detail.to_string()
+    };
     Err(CoreError::GitFailed {
         code: out.code,
-        stderr: out.stderr.trim().to_string(),
+        stderr: msg,
+    })
+}
+
+/// Removes a stale `.git/index.lock` file when no active git writer holds it.
+pub async fn clear_index_lock(repo_path: &Path) -> Result<OpResult> {
+    let git_dir = resolve_git_dir_path(repo_path).await;
+    let lock_path = git_dir.join("index.lock");
+    if !lock_path.exists() {
+        return Ok(OpResult {
+            success: true,
+            message: "No .git/index.lock file present".to_string(),
+            has_conflicts: false,
+        });
+    }
+    fs::remove_file(&lock_path).map_err(|e| {
+        CoreError::InvalidInput(format!(
+            "Failed to remove {}: {e} (another git process may still be active)",
+            lock_path.display()
+        ))
+    })?;
+    Ok(OpResult {
+        success: true,
+        message: "Removed stale .git/index.lock".to_string(),
+        has_conflicts: false,
     })
 }

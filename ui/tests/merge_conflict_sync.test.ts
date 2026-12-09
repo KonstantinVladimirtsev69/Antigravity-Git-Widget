@@ -69,20 +69,44 @@ describe('merge conflict resolution & state sync UI contracts', () => {
     const api = loadTranspiledApi();
     await api.resolveConflict('C:\\Projects\\Repo', 'file.txt');
     await api.continueMerge('C:\\Projects\\Repo');
+    await api.clearIndexLock('C:\\Projects\\Repo');
 
     assert.equal(calls[0].url, './api/git/resolve-conflict');
     assert.deepEqual(JSON.parse(calls[0].body!), { repo: 'C:\\Projects\\Repo', file: 'file.txt' });
     assert.equal(calls[1].url, './api/git/continue-merge');
     assert.deepEqual(JSON.parse(calls[1].body!), { repo: 'C:\\Projects\\Repo' });
+    assert.equal(calls[2].url, './api/git/clear-index-lock');
+    assert.deepEqual(JSON.parse(calls[2].body!), { repo: 'C:\\Projects\\Repo' });
   });
 
-  it('ConflictBanner supports Complete Merge and Mark Resolved without Cyrillic text', () => {
+  it('ConflictBanner surfaces inline errors, stale index.lock recovery, and active busy feedback', () => {
     const banner = fs.readFileSync(path.join(ROOT, 'ui', 'src', 'components', 'ConflictBanner.tsx'), 'utf8');
     assert.match(banner, /onCompleteMerge/);
     assert.match(banner, /onResolveConflict/);
+    assert.match(banner, /onClearIndexLock/);
+    assert.match(banner, /has_index_lock/);
     assert.match(banner, /Complete Merge/);
+    assert.match(banner, /Completing\.\.\./);
+    assert.match(banner, /Remove Stale index\.lock/);
     assert.match(banner, /Mark Resolved/);
     assert.doesNotMatch(banner, /[А-Яа-яЁё]/);
+  });
+
+  it('App wires inline conflict errors and clearIndexLock to ConflictBanner', () => {
+    const app = fs.readFileSync(path.join(ROOT, 'ui', 'src', 'App.tsx'), 'utf8');
+    assert.match(app, /onClearIndexLock=/);
+    assert.match(app, /error=\{error\}/);
+    assert.match(app, /onClearError=/);
+  });
+
+  it('useIntegrationFlow surfaces OpResult success=false as error instead of notice', () => {
+    const flow = fs.readFileSync(path.join(ROOT, 'ui', 'src', 'hooks', 'useIntegrationFlow.ts'), 'utf8');
+    assert.match(flow, /success === false/);
+  });
+
+  it('useRepoData tracks has_index_lock in statusSignature', () => {
+    const hook = fs.readFileSync(path.join(ROOT, 'ui', 'src', 'hooks', 'useRepoData.ts'), 'utf8');
+    assert.match(hook, /has_index_lock/);
   });
 
   it('BranchPanel blocks branch checkout and integration during active merge/rebase/conflict', () => {

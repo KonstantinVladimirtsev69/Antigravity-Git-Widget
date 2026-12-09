@@ -33,6 +33,8 @@ pub struct RepoStatus {
     pub conflicts: Vec<String>,
     #[serde(default)]
     pub conflict_states: Vec<ConflictFileState>,
+    #[serde(default)]
+    pub has_index_lock: bool,
     pub local_branches: Vec<String>,
     pub remote_branches: Vec<String>,
     pub remotes: Vec<String>,
@@ -142,6 +144,7 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
     let is_rebasing = git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists();
     let is_dirty = !changes.is_empty();
     let conflict_states = inspect_conflict_states(repo_path, &conflicts);
+    let has_index_lock = git_dir.join("index.lock").exists();
 
     Ok(RepoStatus {
         branch,
@@ -157,6 +160,7 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
         unstaged_changes,
         conflicts,
         conflict_states,
+        has_index_lock,
         local_branches,
         remote_branches,
         remotes,
