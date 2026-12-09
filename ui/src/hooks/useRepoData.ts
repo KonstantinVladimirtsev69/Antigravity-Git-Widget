@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { isCurrentRemoteRequest, loadSavedRemote, resolveDefaultRemote, saveSelectedRemote } from '../utils/remoteFocus';
+import { IS_T3_HOST } from '../utils/hostBridge';
 import { loadAdHocRepos, mergeRepoOptions, normalizeWinPath, saveAdHocRepos } from '../utils/repoOptions';
 import type {
   CommitInfo, DiffFile, GraphResponse, IntegrationMode,
@@ -25,7 +26,7 @@ function statusSignature(st: RepoStatus): string {
     .join(',');
   return [
     st.branch, st.upstream ?? '', st.configured_upstream ?? '',
-    st.ahead, st.behind, st.is_dirty, st.is_merging, st.is_rebasing,
+    st.ahead, st.behind, st.is_dirty, st.is_merging, st.is_rebasing, st.has_index_lock ? 1 : 0,
     st.changes.length, st.conflicts.join(','), conflictSig,
     st.remotes.join(','), st.local_branches.join(','), st.remote_branches.join(','),
   ].join('|');
@@ -252,6 +253,43 @@ export function useRepoData(
     };
   }, [selectedRepo, busy, modalOpen, inConflictState, refreshRepoData]);
 
+  const refreshRepos = useCallback(async () => {
+    try {
+      const res = await api.getRepos();
+      setRepos((prev) => {
+        const same =
+          prev.length === res.repos.length &&
+          prev.every(
+            (r, i) =>
+              r.path === res.repos[i].path &&
+              r.name === res.repos[i].name &&
+              r.is_worktree === res.repos[i].is_worktree,
+          );
+        return same ? prev : res.repos;
+      });
+      setConfig(res.config);
+      if (!IS_T3_HOST && !activeRepoRef.current && res.repos.length > 0) {
+        setSelectedRepo(res.repos[0].path);
+      }
+    } catch {
+      // keep existing repo list on transient background scan errors
+    }
+  }, []);
+
+  useEffect(() => {
+    const triggerReposRefresh = () => {
+      if (document.visibilityState === 'visible' && !busy && !modalOpen) {
+        void refreshRepos();
+      }
+    };
+    const id = window.setInterval(triggerReposRefresh, 15000);
+    window.addEventListener('focus', triggerReposRefresh);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', triggerReposRefresh);
+    };
+  }, [busy, modalOpen, refreshRepos]);
+
   useEffect(() => {
     if (!selectedRepo || !status || status.remotes.length === 0) return;
     const repo = selectedRepo;
@@ -295,6 +333,6 @@ export function useRepoData(
     prData, selectedCommit, setSelectedCommit, diffMode, setDiffMode,
     selectedRemote, setSelectedRemote, switchRemote, fetchWarning, clearFetchWarning,
     mergeTarget, setMergeTarget, focusFile, setFocusFile,
-    repoOptions, activeRepoRef, lastFetchAtRef, refreshRepoData,
+    repoOptions, activeRepoRef, lastFetchAtRef, refreshRepoData, refreshRepos,
   };
 }

@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Json, Response},
 };
 use git_widget_core::{
-    conflict::{continue_merge, resolve_conflict_file},
+    conflict::{clear_index_lock, continue_merge, resolve_conflict_file},
     integrate::{
         abort_rebase, continue_rebase, integrate_branches, preview_integration, pull_both_branches,
         scan_integration_sync, IntegrationMode,
@@ -201,6 +201,20 @@ pub async fn resolve_conflict_handler(
         return r;
     }
     match resolve_conflict_file(Path::new(&b.repo), &b.file).await {
+        Ok(res) => Json(res).into_response(),
+        Err(e) => map_err(e),
+    }
+}
+
+pub async fn clear_index_lock_handler(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(b): Json<RepoBody>,
+) -> Response {
+    if let Err(r) = check_auth(&st, &headers) {
+        return r;
+    }
+    match clear_index_lock(Path::new(&b.repo)).await {
         Ok(res) => Json(res).into_response(),
         Err(e) => map_err(e),
     }

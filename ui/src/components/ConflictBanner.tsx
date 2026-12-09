@@ -1,8 +1,12 @@
+import { useEffect, useState } from 'react';
 import type { RepoStatus } from '../types';
 
 interface ConflictBannerProps {
   status: RepoStatus;
   busy: boolean;
+  error?: string;
+  onClearError?: () => void;
+  onClearIndexLock?: () => void;
   onSendConflict: () => void;
   onResolveConflict: (file: string) => void;
   onCompleteMerge: () => void;
@@ -11,9 +15,14 @@ interface ConflictBannerProps {
   onAbortMerge: () => void;
 }
 
+type ConflictAction = 'send' | 'resolve' | 'complete' | 'abort' | 'rebase_continue' | 'rebase_abort' | 'unlock' | null;
+
 export function ConflictBanner({
   status,
   busy,
+  error,
+  onClearError,
+  onClearIndexLock,
   onSendConflict,
   onResolveConflict,
   onCompleteMerge,
@@ -21,6 +30,12 @@ export function ConflictBanner({
   onAbortRebase,
   onAbortMerge,
 }: ConflictBannerProps) {
+  const [activeAction, setActiveAction] = useState<ConflictAction>(null);
+
+  useEffect(() => {
+    if (!busy) setActiveAction(null);
+  }, [busy]);
+
   if (!status.is_merging && !status.is_rebasing && status.conflicts.length === 0) {
     return null;
   }
@@ -30,6 +45,7 @@ export function ConflictBanner({
   );
   const hasAnyMarkers = status.conflicts.some((c) => markerMap.get(c) ?? true);
   const readyToComplete = !hasAnyMarkers;
+  const showIndexLockWarning = Boolean(status.has_index_lock || (error && /index\.lock/i.test(error)));
 
   const title = status.is_rebasing
     ? status.conflicts.length === 0
@@ -53,6 +69,40 @@ export function ConflictBanner({
       <strong style={{ color: readyToComplete && !status.is_rebasing ? '#86efac' : '#fca5a5' }}>
         {title}
       </strong>
+      {error && (
+        <div
+          className="gw-between"
+          style={{
+            gap: 6,
+            padding: '5px 7px',
+            borderRadius: 6,
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.4)',
+            color: '#fca5a5',
+            alignItems: 'flex-start',
+          }}
+        >
+          <span style={{ flex: 1, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11 }}>{error}</span>
+          {onClearError && (
+            <button type="button" className="gw-btn gw-btn-xs" onClick={onClearError}>✕</button>
+          )}
+        </div>
+      )}
+      {showIndexLockWarning && onClearIndexLock && (
+        <div className="gw-sync-banner" style={{ flexWrap: 'wrap' }}>
+          <span style={{ color: '#fde68a', fontSize: 11, flex: '1 1 160px' }}>
+            Git index is locked by <code>.git/index.lock</code>. Wait for active git tasks or remove stale lock:
+          </span>
+          <button
+            type="button"
+            className="gw-btn gw-btn-xs gw-btn-warn-outline"
+            disabled={busy}
+            onClick={() => { setActiveAction('unlock'); onClearIndexLock(); }}
+          >
+            {busy && activeAction === 'unlock' ? 'Removing...' : 'Remove Stale index.lock'}
+          </button>
+        </div>
+      )}
       {status.conflicts.length > 0 && (
         <ul className="gw-list" style={{ listStyle: 'none', paddingLeft: 0 }}>
           {status.conflicts.map((c) => {
@@ -73,7 +123,7 @@ export function ConflictBanner({
                         ? 'Remove conflict markers before marking resolved'
                         : 'Stage resolved file in git index'
                     }
-                    onClick={() => onResolveConflict(c)}
+                    onClick={() => { setActiveAction('resolve'); onResolveConflict(c); }}
                   >
                     Mark Resolved
                   </button>
@@ -85,8 +135,12 @@ export function ConflictBanner({
       )}
       <div className="gw-row" style={{ flexWrap: 'wrap' }}>
         {status.conflicts.length > 0 && (
-          <button className="gw-btn gw-btn-primary" disabled={busy} onClick={onSendConflict}>
-            Send to AI Chat
+          <button
+            className="gw-btn gw-btn-primary"
+            disabled={busy}
+            onClick={() => { setActiveAction('send'); onSendConflict(); }}
+          >
+            {busy && activeAction === 'send' ? 'Sending...' : 'Send to AI Chat'}
           </button>
         )}
         {status.is_rebasing ? (
@@ -94,12 +148,16 @@ export function ConflictBanner({
             <button
               className="gw-btn gw-btn-ok"
               disabled={busy || status.conflicts.length > 0}
-              onClick={onContinueRebase}
+              onClick={() => { setActiveAction('rebase_continue'); onContinueRebase(); }}
             >
-              Continue Rebase
+              {busy && activeAction === 'rebase_continue' ? 'Continuing...' : 'Continue Rebase'}
             </button>
-            <button className="gw-btn gw-btn-danger" disabled={busy} onClick={onAbortRebase}>
-              Abort Rebase
+            <button
+              className="gw-btn gw-btn-danger"
+              disabled={busy}
+              onClick={() => { setActiveAction('rebase_abort'); onAbortRebase(); }}
+            >
+              {busy && activeAction === 'rebase_abort' ? 'Aborting...' : 'Abort Rebase'}
             </button>
           </>
         ) : (
@@ -112,12 +170,16 @@ export function ConflictBanner({
                   ? 'Resolve all conflict markers first'
                   : 'Stage resolved files and complete merge commit'
               }
-              onClick={onCompleteMerge}
+              onClick={() => { setActiveAction('complete'); onCompleteMerge(); }}
             >
-              Complete Merge
+              {busy && activeAction === 'complete' ? 'Completing...' : 'Complete Merge'}
             </button>
-            <button className="gw-btn gw-btn-danger" disabled={busy} onClick={onAbortMerge}>
-              Abort Merge
+            <button
+              className="gw-btn gw-btn-danger"
+              disabled={busy}
+              onClick={() => { setActiveAction('abort'); onAbortMerge(); }}
+            >
+              {busy && activeAction === 'abort' ? 'Aborting...' : 'Abort Merge'}
             </button>
           </>
         )}

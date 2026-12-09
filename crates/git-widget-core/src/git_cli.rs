@@ -19,7 +19,8 @@ pub(crate) fn configure_git_command(cmd: &mut Command) {
     cmd.env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_MESSAGES", "C")
         .env("GCM_INTERACTIVE", "never")
-        .stdin(Stdio::null());
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
 
     #[cfg(windows)]
     {
@@ -66,9 +67,15 @@ pub async fn run_git_raw(repo_path: &Path, args: &[&str], timeout_secs: u64) -> 
 pub async fn run_git(repo_path: &Path, args: &[&str], timeout_secs: u64) -> Result<GitOutput> {
     let out = run_git_raw(repo_path, args, timeout_secs).await?;
     if !out.success {
+        let detail = out.stderr.trim();
+        let msg = if detail.is_empty() {
+            out.stdout.trim().to_string()
+        } else {
+            detail.to_string()
+        };
         return Err(CoreError::GitFailed {
             code: out.code,
-            stderr: out.stderr.trim().to_string(),
+            stderr: msg,
         });
     }
     Ok(out)

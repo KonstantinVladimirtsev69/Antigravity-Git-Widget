@@ -130,7 +130,7 @@ export default function App() {
         onToggleCloneModal={() => (clone.modalOpen ? clone.closeModal() : clone.openModal())}
         onToggleNotifications={() => notifications.setModalOpen((v) => !v)}
         onSelectRepo={(val) => { data.setAutoMatched(false); data.setSelectedRepo(val); }}
-        onRefresh={() => void data.refreshRepoData(selectedRepo)}
+        onRefresh={() => { void data.refreshRepos(); void data.refreshRepoData(selectedRepo); }}
         onToggleSettings={() => setShowSettings((v) => !v)}
         onSelectRemote={(r) => void data.switchRemote(r)}
         onToggleRemoteForm={() => setShowRemoteForm((v) => !v)}
@@ -150,8 +150,8 @@ export default function App() {
         onCloseRemote={() => setShowRemoteForm(false)} onError={setError}
         onInitRepo={async (path) => {
           if (!(await flow.runSimple(() => api.initRepo(path)))) return false;
-          const res = await api.getRepos();
-          data.setRepos(res.repos);
+          data.addAdHocRepo(path);
+          await data.refreshRepos();
           data.setSelectedRepo(path);
           setShowSettings(false);
           return true;
@@ -233,7 +233,9 @@ export default function App() {
           />
 
           <ConflictBanner
-            status={status} busy={busy} onSendConflict={() => void flow.sendConflict()}
+            status={status} busy={busy} error={error} onClearError={() => setError('')}
+            onClearIndexLock={() => void flow.runSimple(() => api.clearIndexLock(selectedRepo))}
+            onSendConflict={() => void flow.sendConflict()}
             onResolveConflict={(file) => void flow.runSimple(() => api.resolveConflict(selectedRepo, file))}
             onCompleteMerge={() => void flow.runSimple(() => api.continueMerge(selectedRepo))}
             onContinueRebase={() => void flow.runSimple(() => api.continueRebase(selectedRepo))}

@@ -5,6 +5,7 @@ use crate::{
     git_cli::{run_git, run_git_raw, LOCAL_TIMEOUT_SECS},
     github_oauth::curl_binary,
     ops::{publish_branch, OpResult},
+    status::get_status,
 };
 use serde::{Deserialize, Serialize};
 use std::{path::Path, process::Stdio};
@@ -138,23 +139,55 @@ pub async fn create_github_repo(repo_path: &Path, req: &CreateGithubRepoReq) -> 
         None => create_via_gh_cli(repo_path, name, &req.description, req.private).await?,
     };
 
+    bind_remote_and_publish(repo_path, &remote_url).await
+}
+
+/// Binds `origin` to `remote_url` and publishes the current branch if commits exist.
+/// When `HEAD` is unborn or `git push` fails after the GitHub repository was already created,
+/// returns `Ok(OpResult)` with an actionable notice instead of failing repository creation.
+pub async fn bind_remote_and_publish(repo_path: &Path, remote_url: &str) -> Result<OpResult> {
     let has_origin = run_git_raw(repo_path, &["remote", "get-url", "origin"], LOCAL_TIMEOUT_SECS)
         .await
         .map(|o| o.success)
         .unwrap_or(false);
     let remote_args = if has_origin {
-        ["remote", "set-url", "origin", &remote_url]
+        ["remote", "set-url", "origin", remote_url]
     } else {
-        ["remote", "add", "origin", &remote_url]
+        ["remote", "add", "origin", remote_url]
     };
     run_git(repo_path, &remote_args, LOCAL_TIMEOUT_SECS).await?;
 
-    let pub_res = publish_branch(repo_path, Some("origin")).await?;
-    Ok(OpResult {
-        success: true,
-        message: format!("Created on GitHub ({remote_url}) & published!\n{}", pub_res.message),
-        has_conflicts: false,
-    })
+    let has_head = run_git_raw(repo_path, &["rev-parse", "--verify", "--quiet", "HEAD"], LOCAL_TIMEOUT_SECS)
+        .await?
+        .success;
+    if !has_head {
+        let branch = get_status(repo_path)
+            .await
+            .map(|s| s.branch)
+            .unwrap_or_else(|_| "main".to_string());
+        return Ok(OpResult {
+            success: true,
+            message: format!(
+                "Created on GitHub ({remote_url}) and added remote 'origin'. Make an initial commit, then push to publish '{branch}'."
+            ),
+            has_conflicts: false,
+        });
+    }
+
+    match publish_branch(repo_path, Some("origin")).await {
+        Ok(pub_res) => Ok(OpResult {
+            success: true,
+            message: format!("Created on GitHub ({remote_url}) & published!\n{}", pub_res.message),
+            has_conflicts: false,
+        }),
+        Err(err) => Ok(OpResult {
+            success: true,
+            message: format!(
+                "Created on GitHub ({remote_url}) and set remote 'origin', but initial push failed: {err}"
+            ),
+            has_conflicts: false,
+        }),
+    }
 }
 
 async fn create_via_curl_api(

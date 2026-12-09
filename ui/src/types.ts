@@ -140,6 +140,7 @@ export interface RepoStatus {
   unstaged_changes: FileChange[];
   conflicts: string[];
   conflict_states?: ConflictFileState[];
+  has_index_lock?: boolean;
   local_branches: string[];
   remote_branches: string[];
   remotes: string[];

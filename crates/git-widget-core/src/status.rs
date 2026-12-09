@@ -33,6 +33,8 @@ pub struct RepoStatus {
     pub conflicts: Vec<String>,
     #[serde(default)]
     pub conflict_states: Vec<ConflictFileState>,
+    #[serde(default)]
+    pub has_index_lock: bool,
     pub local_branches: Vec<String>,
     pub remote_branches: Vec<String>,
     pub remotes: Vec<String>,
@@ -63,7 +65,7 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
         resolve_git_dir(repo_path, &dot_git),
     );
     let status_out = status_res?;
-    let (local_branches, remote_branches, mut branch_tracking) = branches_res?;
+    let (mut local_branches, remote_branches, mut branch_tracking) = branches_res?;
 
     let mut branch = String::from("HEAD");
     let mut upstream = None;
@@ -119,6 +121,14 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
         }
     }
 
+    if !branch.is_empty()
+        && branch != "HEAD"
+        && branch != "(detached)"
+        && !local_branches.iter().any(|b| b == &branch)
+    {
+        local_branches.insert(0, branch.clone());
+    }
+
     let configured_upstream = scoped_remote.as_ref().and(upstream.clone());
     if let Some(rem) = scoped_remote {
         let (scoped_up, scoped_a, scoped_b) = apply_remote_scoped_tracking(
@@ -142,6 +152,7 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
     let is_rebasing = git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists();
     let is_dirty = !changes.is_empty();
     let conflict_states = inspect_conflict_states(repo_path, &conflicts);
+    let has_index_lock = git_dir.join("index.lock").exists();
 
     Ok(RepoStatus {
         branch,
@@ -157,6 +168,7 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
         unstaged_changes,
         conflicts,
         conflict_states,
+        has_index_lock,
         local_branches,
         remote_branches,
         remotes,
