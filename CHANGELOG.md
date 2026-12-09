@@ -5,6 +5,17 @@ All notable changes to **Antigravity Git Widget** will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-09
+
+### Fixed
+- **Local Repo Init, Unborn `HEAD` Branches & Live Discovery (`status`, `ops`, `useRepoData`, `BranchPanel`, `App`)**:
+  - Added automatic repository list rescanning (`refreshRepos` on window focus and 15s background polling even when no repository is selected, plus a `HeaderBar` Refresh action) and immediate `addAdHocRepo` registration on `onInitRepo` so newly initialized repositories appear without restarting the widget.
+  - Included named `unborn HEAD` branches (e.g. freshly initialized repositories with no commits yet) in `list_branches` and `BranchPanel` instead of returning an empty branch list.
+- **GitHub Repository Creation & Initial Publish (`github`, `ops`)**:
+  - Added an `unborn HEAD` guard in `publish_branch` and extracted `bind_remote_and_publish` in `create_github_repo` so that when a GitHub repository is created and `origin` is bound, an `unborn HEAD` or failed initial `push` returns an actionable status message instead of failing the entire creation flow.
+- **Merge Conflict Inline Errors, Batch Staging & Stale `index.lock` (`conflict`, `git_cli`, `ConflictBanner`, `useIntegrationFlow`)**:
+  - Surfaced conflict resolution and merge-completion errors inline inside `ConflictBanner`, batched merge conflict staging, and added stale `index.lock` handling in `git_cli` to prevent spurious index write failures during merge completion.
+
 ## [0.5.1] - 2026-12-07
 
 ### Added
