@@ -65,7 +65,7 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
         resolve_git_dir(repo_path, &dot_git),
     );
     let status_out = status_res?;
-    let (local_branches, remote_branches, mut branch_tracking) = branches_res?;
+    let (mut local_branches, remote_branches, mut branch_tracking) = branches_res?;
 
     let mut branch = String::from("HEAD");
     let mut upstream = None;
@@ -119,6 +119,14 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
             }
             changes.push(change);
         }
+    }
+
+    if !branch.is_empty()
+        && branch != "HEAD"
+        && branch != "(detached)"
+        && !local_branches.iter().any(|b| b == &branch)
+    {
+        local_branches.insert(0, branch.clone());
     }
 
     let configured_upstream = scoped_remote.as_ref().and(upstream.clone());

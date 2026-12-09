@@ -157,6 +157,15 @@ pub async fn push_current(repo_path: &Path) -> Result<OpResult> {
 
 pub async fn publish_branch(repo_path: &Path, remote: Option<&str>) -> Result<OpResult> {
     let st = get_status(repo_path).await?;
+    let has_head = run_git_raw(repo_path, &["rev-parse", "--verify", "--quiet", "HEAD"], LOCAL_TIMEOUT_SECS)
+        .await?
+        .success;
+    if !has_head {
+        return Err(CoreError::InvalidInput(format!(
+            "Cannot publish branch '{}': repository has no commits yet. Make an initial commit first.",
+            st.branch
+        )));
+    }
     let remote_name = match remote.map(str::trim).filter(|r| !r.is_empty()) {
         Some(r) => validate_ref_name(r, "remote")?,
         None => st

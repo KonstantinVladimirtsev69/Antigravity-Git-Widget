@@ -70,19 +70,26 @@ export function BranchPanel({
   };
 
   const branchOptions = useMemo(() => {
-    const locals = status.local_branches.map((b) => ({
+    const localNames =
+      status.branch &&
+      status.branch !== 'HEAD' &&
+      status.branch !== '(detached)' &&
+      !status.local_branches.includes(status.branch)
+        ? [status.branch, ...status.local_branches]
+        : status.local_branches;
+    const locals = localNames.map((b) => ({
       value: `local:${b}`,
       label: b,
       sub: formatTracking(b),
     }));
     const remotes = filterRemoteBranchesForRemote(
       status.remote_branches,
-      status.local_branches,
+      localNames,
       selectedRemote,
       status.remotes,
     ).map((rb) => ({ value: `remote:${rb}`, label: rb, sub: 'remote' }));
     return [...locals, ...remotes];
-  }, [status.local_branches, status.remote_branches, status.branch_tracking, status.remotes, selectedRemote]);
+  }, [status.branch, status.local_branches, status.remote_branches, status.branch_tracking, status.remotes, selectedRemote]);
 
   const otherLocals = useMemo(
     () => status.local_branches.filter((b) => b !== status.branch),
