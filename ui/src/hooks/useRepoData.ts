@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { isCurrentRemoteRequest, loadSavedRemote, resolveDefaultRemote, saveSelectedRemote } from '../utils/remoteFocus';
 import { IS_T3_HOST } from '../utils/hostBridge';
-import { loadAdHocRepos, mergeRepoOptions, normalizeWinPath, saveAdHocRepos } from '../utils/repoOptions';
+import { loadAdHocRepos, mergeRepoOptions, normalizeWinPath, resolveDisplayRepoValue, saveAdHocRepos } from '../utils/repoOptions';
 import type {
   CommitInfo, DiffFile, GraphResponse, IntegrationMode,
   PrListResponse, RepoInfo, RepoStatus, ScannerConfig, StashEntry,
@@ -67,6 +67,12 @@ export function useRepoData(
   const inFlightRef = useRef(false);
   const lastSigRef = useRef<string>('');
   const lastFetchAtRef = useRef<number>(0);
+  const suppressClearRef = useRef(false);
+
+  const selectRepoKeepingMessages = useCallback((path: string) => {
+    suppressClearRef.current = true;
+    setSelectedRepo(path);
+  }, []);
 
   const clearFetchWarning = useCallback(() => setFetchWarning(null), []);
   const checkCurrent = useCallback(
@@ -222,7 +228,11 @@ export function useRepoData(
       setFetchWarning(null);
       return;
     }
-    onClearMessages();
+    if (suppressClearRef.current) {
+      suppressClearRef.current = false;
+    } else {
+      onClearMessages();
+    }
     setFetchWarning(null);
     setSelectedCommit('');
     setGraphAuthor('');
@@ -310,29 +320,37 @@ export function useRepoData(
     return () => { window.clearTimeout(initial); window.clearInterval(id); };
   }, [selectedRepo, selectedRemote, status?.remotes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const addAdHocRepo = useCallback((repoPath: string) => {
+  const addAdHocRepo = useCallback((repoPath: string, mainRepoPath?: string | null) => {
     const trimmed = repoPath.trim().replace(/[\\/]+$/, '');
     const norm = normalizeWinPath(trimmed);
     if (!norm) return;
     const name = trimmed.split(/[\\/]/).pop() || trimmed;
     setAdHocRepos((prev) => {
       if (prev.some((r) => normalizeWinPath(r.path) === norm)) return prev;
-      const next = [...prev, { name, path: trimmed, is_worktree: false }];
+      const next = [
+        ...prev,
+        { name, path: trimmed, is_worktree: Boolean(mainRepoPath), main_repo_path: mainRepoPath ?? null },
+      ];
       saveAdHocRepos(next);
       return next;
     });
   }, []);
 
   const repoOptions = useMemo(() => mergeRepoOptions(repos, adHocRepos), [repos, adHocRepos]);
+  const getDisplayRepoValue = useCallback(
+    (worktreesMainPath?: string | null) =>
+      resolveDisplayRepoValue(selectedRepo, repos, adHocRepos, worktreesMainPath),
+    [selectedRepo, repos, adHocRepos],
+  );
 
   return {
     tab, setTab, repos, setRepos, addAdHocRepo, config, setConfig,
-    selectedRepo, setSelectedRepo, autoMatched, setAutoMatched,
+    selectedRepo, setSelectedRepo, selectRepoKeepingMessages, autoMatched, setAutoMatched,
     status, diffFiles, commits, stashes, graphData,
     graphAll, setGraphAll, graphAuthor, setGraphAuthor,
     prData, selectedCommit, setSelectedCommit, diffMode, setDiffMode,
     selectedRemote, setSelectedRemote, switchRemote, fetchWarning, clearFetchWarning,
     mergeTarget, setMergeTarget, focusFile, setFocusFile,
-    repoOptions, activeRepoRef, lastFetchAtRef, refreshRepoData, refreshRepos,
+    repoOptions, getDisplayRepoValue, activeRepoRef, lastFetchAtRef, refreshRepoData, refreshRepos,
   };
 }

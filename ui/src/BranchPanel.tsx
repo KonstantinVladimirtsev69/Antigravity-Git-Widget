@@ -1,13 +1,17 @@
 import { useMemo } from 'react';
 import { BranchCreateDelete } from './components/BranchCreateDelete';
 import { PushSplitButton } from './components/PushSplitButton';
+import { WorktreeRow } from './components/WorktreeRow';
 import { IntegrateSplitButton, getModeLabel } from './IntegrateSplitButton';
 import { Picker } from './Picker';
-import type { DualBranchSync, IntegrationMode, RepoStatus } from './types';
+import type { DualBranchSync, IntegrationMode, RepoStatus, WorktreeListResponse } from './types';
 import { filterRemoteBranchesForRemote, isDiverged } from './utils/remoteFocus';
+import { normalizeWinPath } from './utils/repoOptions';
 
 interface BranchPanelProps {
+  selectedRepo: string;
   status: RepoStatus;
+  worktreeData: WorktreeListResponse | null;
   selectedRemote: string;
   mergeTarget: string;
   mergeDir: 'into_current' | 'current_into_target';
@@ -15,6 +19,11 @@ interface BranchPanelProps {
   dualSync: DualBranchSync | null;
   scanningSync: boolean;
   busy: boolean;
+  onSelectWorktree: (path: string, branchHint?: string) => void;
+  onCreateWorktree: (branch: string, baseBranch?: string) => Promise<void>;
+  onRemoveWorktree: (path: string, force: boolean, deleteBranch: boolean) => Promise<void>;
+  onPruneWorktrees: () => Promise<void>;
+  onOpenWorktreeFolder: (path: string) => Promise<void>;
   onCheckoutLocal: (branch: string) => void;
   onCheckoutRemote: (remoteBranch: string) => void;
   onCreateBranch: (name: string) => Promise<void>;
@@ -31,7 +40,9 @@ interface BranchPanelProps {
 }
 
 export function BranchPanel({
+  selectedRepo,
   status,
+  worktreeData,
   selectedRemote,
   mergeTarget,
   mergeDir,
@@ -39,6 +50,11 @@ export function BranchPanel({
   dualSync,
   scanningSync,
   busy,
+  onSelectWorktree,
+  onCreateWorktree,
+  onRemoveWorktree,
+  onPruneWorktrees,
+  onOpenWorktreeFolder,
   onCheckoutLocal,
   onCheckoutRemote,
   onCreateBranch,
@@ -58,6 +74,7 @@ export function BranchPanel({
   const diverged = isDiverged(status);
   const hasConflictState = status.is_merging || status.is_rebasing || status.conflicts.length > 0;
   const conflictLockTitle = 'Complete or abort the active merge/rebase first';
+  const curNorm = normalizeWinPath(selectedRepo);
 
   const formatTracking = (branch: string) => {
     const tr = status.branch_tracking?.[branch];
@@ -69,6 +86,21 @@ export function BranchPanel({
     return parts.length > 0 ? parts.join(' ') : undefined;
   };
 
+  const getOtherWorktree = (branch: string): { path: string; name: string } | null => {
+    const wtPath = status.branch_worktrees?.[branch];
+    if (!wtPath || normalizeWinPath(wtPath) === curNorm) return null;
+    const name = wtPath.split(/[\\/]/).pop() || wtPath;
+    return { path: wtPath, name };
+  };
+
+  const formatBranchRight = (branch: string, includeWt = true) => {
+    const date = status.branch_tracking?.[branch]?.last_commit_date;
+    const track = formatTracking(branch);
+    const otherWt = includeWt ? getOtherWorktree(branch) : null;
+    const parts = [date, track, otherWt ? 'wt' : undefined].filter(Boolean);
+    return parts.length > 0 ? parts.join(' · ') : undefined;
+  };
+
   const branchOptions = useMemo(() => {
     const localNames =
       status.branch &&
@@ -77,23 +109,47 @@ export function BranchPanel({
       !status.local_branches.includes(status.branch)
         ? [status.branch, ...status.local_branches]
         : status.local_branches;
-    const locals = localNames.map((b) => ({
-      value: `local:${b}`,
-      label: b,
-      sub: formatTracking(b),
-    }));
+    const locals = localNames.map((b) => {
+      const otherWt = getOtherWorktree(b);
+      return {
+        value: `local:${b}`,
+        label: b,
+        right: formatBranchRight(b),
+        sub: otherWt ? `in worktree: ${otherWt.name}` : (status.branch_tracking?.[b]?.upstream ?? undefined),
+      };
+    });
     const remotes = filterRemoteBranchesForRemote(
       status.remote_branches,
       localNames,
       selectedRemote,
       status.remotes,
-    ).map((rb) => ({ value: `remote:${rb}`, label: rb, sub: 'remote' }));
+    ).map((rb) => ({
+      value: `remote:${rb}`,
+      label: rb,
+      right: status.remote_branch_dates?.[rb] || undefined,
+      sub: 'remote',
+    }));
     return [...locals, ...remotes];
-  }, [status.branch, status.local_branches, status.remote_branches, status.branch_tracking, status.remotes, selectedRemote]);
+  }, [
+    status.branch,
+    status.local_branches,
+    status.remote_branches,
+    status.branch_tracking,
+    status.remote_branch_dates,
+    status.branch_worktrees,
+    status.remotes,
+    selectedRemote,
+    curNorm,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const otherLocals = useMemo(
     () => status.local_branches.filter((b) => b !== status.branch),
     [status.local_branches, status.branch],
+  );
+
+  const deletableLocals = useMemo(
+    () => otherLocals.filter((b) => !getOtherWorktree(b)),
+    [otherLocals, status.branch_worktrees, curNorm], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const currentBehind = Math.max(
@@ -116,8 +172,21 @@ export function BranchPanel({
 
   return (
     <div className="gw-card gw-stack">
+      <WorktreeRow
+        selectedRepo={selectedRepo}
+        worktreeData={worktreeData}
+        localBranches={status.local_branches}
+        currentBranch={status.branch}
+        busy={busy || hasConflictState}
+        onSelectWorktree={(path) => onSelectWorktree(path)}
+        onCreateWorktree={onCreateWorktree}
+        onRemoveWorktree={onRemoveWorktree}
+        onPruneWorktrees={onPruneWorktrees}
+        onOpenFolder={onOpenWorktreeFolder}
+      />
+
       <BranchCreateDelete
-        otherLocals={otherLocals}
+        otherLocals={deletableLocals}
         busy={busy}
         onCreateBranch={onCreateBranch}
         onDeleteBranch={onDeleteBranch}
@@ -131,7 +200,12 @@ export function BranchPanel({
             if (hasConflictState) return;
             if (val.startsWith('local:')) {
               const name = val.slice(6);
-              if (name !== status.branch) onCheckoutLocal(name);
+              const otherWt = getOtherWorktree(name);
+              if (otherWt) {
+                onSelectWorktree(otherWt.path, name);
+              } else if (name !== status.branch) {
+                onCheckoutLocal(name);
+              }
             } else if (val.startsWith('remote:')) {
               onCheckoutRemote(val.slice(7));
             }
@@ -197,11 +271,15 @@ export function BranchPanel({
           <Picker
             value={mergeTarget}
             placeholder="Target branch..."
-            options={otherLocals.map((b) => ({
-              value: b,
-              label: b,
-              sub: formatTracking(b),
-            }))}
+            options={otherLocals.map((b) => {
+              const otherWt = getOtherWorktree(b);
+              return {
+                value: b,
+                label: b,
+                right: formatBranchRight(b),
+                sub: otherWt ? `in worktree: ${otherWt.name}` : undefined,
+              };
+            })}
             disabled={busy || hasConflictState}
             onChange={onMergeTargetChange}
           />

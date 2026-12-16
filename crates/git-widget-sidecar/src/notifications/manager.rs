@@ -285,6 +285,7 @@ impl NotificationManager {
                         name,
                         path: active_path,
                         is_worktree: false,
+                        main_repo_path: None,
                     };
                     mgr_act.poll_single_repo(&repo, &cfg, true, false).await;
                     mgr_act.rebuild_snapshot_and_notify(&cfg).await;

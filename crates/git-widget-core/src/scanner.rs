@@ -24,6 +24,8 @@ pub struct RepoInfo {
     pub name: String,
     pub path: String,
     pub is_worktree: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_repo_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,6 +101,12 @@ fn walk_dir(
     if git_marker.exists() {
         let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
         if seen.insert(canonical.clone()) {
+            let is_worktree = git_marker.is_file();
+            let main_repo_path = if is_worktree {
+                resolve_worktree_main_repo(dir, &git_marker)
+            } else {
+                None
+            };
             let name = dir
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -106,7 +114,8 @@ fn walk_dir(
             out.push(RepoInfo {
                 name,
                 path: dir.to_string_lossy().to_string(),
-                is_worktree: git_marker.is_file(),
+                is_worktree,
+                main_repo_path,
             });
         }
         return;
@@ -132,4 +141,28 @@ fn walk_dir(
         }
         walk_dir(&path, depth + 1, max_depth, seen, out);
     }
+}
+
+fn resolve_worktree_main_repo(worktree_dir: &Path, git_file: &Path) -> Option<String> {
+    let raw = fs::read_to_string(git_file).ok()?;
+    let gitdir_line = raw
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("gitdir:"))?
+        .trim();
+    let gitdir_path = Path::new(gitdir_line);
+    let abs_gitdir = if gitdir_path.is_absolute() {
+        gitdir_path.to_path_buf()
+    } else {
+        worktree_dir.join(gitdir_path)
+    };
+    let worktrees_dir = abs_gitdir.parent()?;
+    if worktrees_dir.file_name()?.to_string_lossy() != "worktrees" {
+        return None;
+    }
+    let dot_git_dir = worktrees_dir.parent()?;
+    if dot_git_dir.file_name()?.to_string_lossy() != ".git" {
+        return None;
+    }
+    let main_repo = dot_git_dir.parent()?;
+    Some(crate::worktrees::clean_win_path(main_repo))
 }

@@ -17,6 +17,7 @@ import { useIntegrationFlow } from './hooks/useIntegrationFlow';
 import { useNotificationActions } from './hooks/useNotificationActions';
 import { useNotifications } from './hooks/useNotifications';
 import { MODE_STORAGE_KEY, VALID_MODES, useRepoData } from './hooks/useRepoData';
+import { useWorktrees } from './hooks/useWorktrees';
 import { IS_T3_HOST, deliverPromptToHost } from './utils/hostBridge';
 
 declare global {
@@ -48,6 +49,14 @@ export default function App() {
   const clone = useClone((targetPath) => onCloneSuccessRef.current(targetPath));
   const data = useRepoData(busy, showSettings || showRemoteForm || updater.modalOpen || clone.modalOpen || showNotifyModal, setError, clearMessages);
   const notifications = useNotifications(data.selectedRepo);
+  const worktrees = useWorktrees({
+    selectedRepo: data.selectedRepo,
+    setBusy,
+    setNotice,
+    setError,
+    onSelectRepo: data.selectRepoKeepingMessages,
+    refreshRepoData: data.refreshRepoData,
+  });
   onCloneSuccessRef.current = (targetPath: string) => {
     data.addAdHocRepo(targetPath);
     const parent = parentDirOf(targetPath);
@@ -57,6 +66,8 @@ export default function App() {
     selectedRepo: data.selectedRepo, status: data.status, selectedRemote: data.selectedRemote,
     mergeTarget: data.mergeTarget, busy, setBusy, setNotice, setError,
     activeRepoRef: data.activeRepoRef, lastFetchAtRef: data.lastFetchAtRef, refreshRepoData: data.refreshRepoData,
+    onSelectRepo: data.selectRepoKeepingMessages,
+    onWorktreesChanged: worktrees.refreshWorktrees,
   });
 
   useEffect(() => {
@@ -121,7 +132,7 @@ export default function App() {
   return (
     <div className="gw-stack">
       <HeaderBar
-        selectedRepo={selectedRepo} repoOptions={data.repoOptions} status={status}
+        selectedRepo={data.getDisplayRepoValue(worktrees.worktreeData?.main_repo_path)} repoOptions={data.repoOptions} status={status}
         selectedRemote={data.selectedRemote} githubUrl={data.graphData?.github_url ?? null}
         tab={data.tab} diffCount={diffCount} busy={busy} updateVersion={updater.availableVersion}
         updateInProgress={updater.isInstalling} cloneInProgress={Boolean(clone.status?.in_progress)}
@@ -130,7 +141,7 @@ export default function App() {
         onToggleCloneModal={() => (clone.modalOpen ? clone.closeModal() : clone.openModal())}
         onToggleNotifications={() => notifications.setModalOpen((v) => !v)}
         onSelectRepo={(val) => { data.setAutoMatched(false); data.setSelectedRepo(val); }}
-        onRefresh={() => { void data.refreshRepos(); void data.refreshRepoData(selectedRepo); }}
+        onRefresh={() => { void data.refreshRepos(); void data.refreshRepoData(selectedRepo); void worktrees.refreshWorktrees(selectedRepo); }}
         onToggleSettings={() => setShowSettings((v) => !v)}
         onSelectRemote={(r) => void data.switchRemote(r)}
         onToggleRemoteForm={() => setShowRemoteForm((v) => !v)}
@@ -204,9 +215,23 @@ export default function App() {
       {data.tab === 'flow' && status && (
         <>
           <BranchPanel
-            status={status} selectedRemote={data.selectedRemote} mergeTarget={data.mergeTarget}
+            selectedRepo={selectedRepo}
+            status={status}
+            worktreeData={worktrees.worktreeData}
+            selectedRemote={data.selectedRemote} mergeTarget={data.mergeTarget}
             mergeDir={flow.mergeDir} integrationMode={flow.integrationMode} dualSync={flow.dualSync}
             scanningSync={flow.scanningSync} busy={busy}
+            onSelectWorktree={(path, branchHint) => {
+              data.selectRepoKeepingMessages(path);
+              if (branchHint) {
+                const wtName = path.split(/[\\/]/).pop() || path;
+                setNotice(`Switched to worktree ${wtName} (${branchHint})`);
+              }
+            }}
+            onCreateWorktree={worktrees.createWorktree}
+            onRemoveWorktree={worktrees.removeWorktree}
+            onPruneWorktrees={worktrees.pruneWorktrees}
+            onOpenWorktreeFolder={worktrees.openWorktreeFolder}
             onCheckoutLocal={(b) => void flow.executeGuarded('checkout', b, { mode: 'fail_if_dirty' })}
             onCheckoutRemote={(rb) => void flow.runSimple(() => api.checkoutRemote(selectedRepo, rb, data.selectedRemote || undefined))}
             onCreateBranch={async (n) => { await flow.runSimple(() => api.createBranch(selectedRepo, n)); }}

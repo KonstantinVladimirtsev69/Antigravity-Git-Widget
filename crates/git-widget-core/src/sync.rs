@@ -148,6 +148,12 @@ async fn pull_branch_with_status(
         )));
     };
 
+    if let Some(wt_path) = crate::worktrees::resolve_branch_worktree(repo_path, branch).await? {
+        if crate::worktrees::normalize_win_key(&wt_path) != crate::worktrees::normalize_win_key(repo_path) {
+            return pull_remote(&wt_path, Some(&rem)).await;
+        }
+    }
+
     if ahead == 0 {
         let refspec = format!("{rem_branch}:{branch}");
         let out = run_git_raw(repo_path, &["fetch", &rem, &refspec], NETWORK_TIMEOUT_SECS).await?;

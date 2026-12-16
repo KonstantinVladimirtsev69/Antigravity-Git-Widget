@@ -35,10 +35,12 @@ interface FlowParams {
   activeRepoRef: MutableRefObject<string>;
   lastFetchAtRef: MutableRefObject<number>;
   refreshRepoData: (repo: string, opts?: RefreshOptions) => Promise<void>;
+  onSelectRepo?: (path: string) => void;
+  onWorktreesChanged?: (repo: string) => Promise<void>;
 }
 
 export function useIntegrationFlow(params: FlowParams) {
-  const { selectedRepo, status, selectedRemote, mergeTarget, busy, setBusy, setNotice, setError, activeRepoRef, lastFetchAtRef, refreshRepoData } = params;
+  const { selectedRepo, status, selectedRemote, mergeTarget, busy, setBusy, setNotice, setError, activeRepoRef, lastFetchAtRef, refreshRepoData, onSelectRepo, onWorktreesChanged } = params;
   const [mergeDir, setMergeDir] = useState<'into_current' | 'current_into_target'>('current_into_target');
   const [integrationMode, setIntegrationMode] = useState<IntegrationMode>(loadStoredMode);
   const [dualSync, setDualSync] = useState<DualBranchSync | null>(null);
@@ -119,6 +121,7 @@ export function useIntegrationFlow(params: FlowParams) {
       if (res.success === false) { setError(res.message || fallback); await refreshRepoData(selectedRepo); return false; }
       setNotice(res.message || fallback);
       await refreshRepoData(selectedRepo);
+      if (onWorktreesChanged) await onWorktreesChanged(selectedRepo);
       return true;
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); }
   };
@@ -168,12 +171,20 @@ export function useIntegrationFlow(params: FlowParams) {
     try {
       const res = await api.integrate(selectedRepo, source, target, integrationMode, strategy);
       if (res.blocked_dirty) {
-        setDirtyPrompt({ kind: 'integrate', target: `${source} → ${target}`, files: res.dirty_files, integratePair: { source, target } });
+        const wtName = res.dirty_repo_path?.split(/[\\/]/).pop();
+        const dirtyTarget = wtName ? `${source} → ${target} in ${wtName}` : `${source} → ${target}`;
+        setDirtyPrompt({ kind: 'integrate', target: dirtyTarget, files: res.dirty_files, integratePair: { source, target } });
       } else {
         setDirtyPrompt(null);
         lastFetchAtRef.current = Date.now();
-        setNotice(res.op_result?.message || `${getModeLabel(integrationMode)}: ${source} → ${target}`);
-        await refreshRepoData(selectedRepo);
+        if (res.op_result?.has_conflicts && res.target_repo_path && onSelectRepo) {
+          onSelectRepo(res.target_repo_path);
+          setError(res.op_result.message);
+        } else {
+          setNotice(res.op_result?.message || `${getModeLabel(integrationMode)}: ${source} → ${target}`);
+          await refreshRepoData(selectedRepo);
+          if (onWorktreesChanged) await onWorktreesChanged(selectedRepo);
+        }
       }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };

@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 export interface PickerOption {
   value: string;
   label: string;
+  right?: string;
   sub?: string;
+  title?: string;
 }
 
 interface PickerProps {
@@ -42,7 +44,8 @@ export function Picker({
     ? options.filter(
         (o) =>
           o.label.toLowerCase().includes(query.toLowerCase()) ||
-          (o.sub && o.sub.toLowerCase().includes(query.toLowerCase())),
+          (o.sub && o.sub.toLowerCase().includes(query.toLowerCase())) ||
+          (o.right && o.right.toLowerCase().includes(query.toLowerCase())),
       )
     : options;
 
@@ -52,15 +55,19 @@ export function Picker({
         type="button"
         className="gw-picker-btn"
         disabled={disabled}
+        title={current?.title}
         onClick={() => {
           setQuery('');
           setOpen((v) => !v);
         }}
       >
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
           {current ? current.label : placeholder}
         </span>
-        <span className="gw-muted">▾</span>
+        <span className="gw-picker-btn-meta">
+          {current?.right && <span className="gw-picker-right">{current.right}</span>}
+          <span className="gw-muted">▾</span>
+        </span>
       </button>
 
       {open && (
@@ -80,13 +87,17 @@ export function Picker({
               <button
                 key={opt.value}
                 type="button"
+                title={opt.title}
                 className={`gw-picker-item ${opt.value.toLowerCase() === value.toLowerCase() ? 'active' : ''}`}
                 onClick={() => {
                   onChange(opt.value);
                   setOpen(false);
                 }}
               >
-                <div style={{ fontWeight: 500 }}>{opt.label}</div>
+                <div className="gw-picker-item-row">
+                  <span className="gw-picker-label">{opt.label}</span>
+                  {opt.right && <span className="gw-picker-right">{opt.right}</span>}
+                </div>
                 {opt.sub && <div className="gw-muted">{opt.sub}</div>}
               </button>
             ))}

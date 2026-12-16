@@ -109,6 +109,7 @@ pub async fn poll_notifications_handler(
             name: repo_display_name(&repo_path),
             path: repo_path,
             is_worktree: false,
+            main_repo_path: None,
         };
         st.notifications.poll_single_repo(&info, &cfg, false, false).await;
         st.notifications.refresh_repo_local(&info.path, &info.name, &cfg).await;
