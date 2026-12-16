@@ -5,6 +5,26 @@ All notable changes to **Antigravity Git Widget** will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-17
+
+### Added
+- **Full Git Worktree Support (`git-widget-core::worktrees`, `worktree_routes`, `WorktreeRow`, `useWorktrees`, `BranchPanel`)**:
+  - Added `/api/worktrees` endpoints (`GET /api/worktrees`, `POST /api/worktrees/add`, `POST /api/worktrees/remove`, `POST /api/worktrees/prune`) and `git worktree list --porcelain` parsing with per-worktree dirty counts, merge status (`git merge-base --is-ancestor`), lock/prunable metadata, and AI worker directory detection (`../_worktrees/<repo>-<branch>`).
+  - Added `WorktreeRow` selector & inline management bar in `BranchPanel` to switch between `root` and linked worktrees, create new worktrees (`+`, with base branch selection and path preview), remove linked worktrees (with `Force` and `Delete branch` options), prune stale entries, and open worktree folders.
+  - Filtered standalone worktree folders out of the top repository picker (`repoOptions`) while keeping `main_repo_path` binding so switching worktrees stays inside the parent repository context.
+- **Branch & Worktree Last-Commit Dates (`status`, `Picker`, `BranchPanel`, `WorktreeRow`)**:
+  - Added right-aligned `dd.mm` last-commit date metadata (`%(committerdate:format:%d.%m)`) across local branches, remote branches (`remote_branch_dates`), merge targets, and worktree picker options.
+- **One-Click Widget Reload (`HeaderBar`, `App`)**:
+  - Converted the `HeaderBar` refresh button (`↻`) into a full widget reload that re-initializes app state while preserving the active repository/worktree focus (`sessionStorage`).
+
+### Fixed
+- **Post-Merge UI Busy Hang & Slow PR Timeouts (`github_prs`, `useRepoData`, `useIntegrationFlow`, `utils/http`)**:
+  - Added `Aborted`/`AbortController` request timeouts in `request()` (`45s` default) and strict timeouts in `github_prs` (`5s` curl connect, `8s` curl max-time, `10s` `curl`/`gh` process timeout with kill-on-timeout) so slow network calls never stall the UI.
+  - Decoupled `loadSecondaryData` (graph, commits, PRs, diffs) into non-blocking background updates with `.catch(() => null)` fallbacks so primary `busy` state unlocks immediately after `getStatus`.
+- **Cross-Worktree Merge Routing & Auto-Switch (`integrate`, `useIntegrationFlow`)**:
+  - Routed cross-worktree merges targeting `developer`/`main` (whether already checked out in `root`/another worktree or unopened) cleanly to `main_repo_path` (`root`) when invoked from a linked worktree, preserving the linked worktree branch while keeping reverse merges local.
+  - Automatically switched active UI worktree focus (`selectRepoKeepingMessages`) to `target_repo_path` on both conflict and clean cross-worktree integrations while keeping the operation notice visible.
+
 ## [0.5.2] - 2026-12-09
 
 ### Fixed

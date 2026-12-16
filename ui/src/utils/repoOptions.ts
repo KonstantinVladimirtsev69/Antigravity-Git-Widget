@@ -22,11 +22,16 @@ export function loadAdHocRepos(): RepoInfo[] {
         typeof (item as RepoInfo).name === 'string' &&
         (item as RepoInfo).path.trim().length > 0
       ) {
+        const mainRepo =
+          typeof (item as RepoInfo).main_repo_path === 'string' &&
+          (item as RepoInfo).main_repo_path!.trim().length > 0
+            ? (item as RepoInfo).main_repo_path
+            : undefined;
         result.push({
           name: (item as RepoInfo).name,
           path: (item as RepoInfo).path,
           is_worktree: Boolean((item as RepoInfo).is_worktree),
-          main_repo_path: (item as RepoInfo).main_repo_path ?? null,
+          ...(mainRepo ? { main_repo_path: mainRepo } : {}),
         });
       }
     }
