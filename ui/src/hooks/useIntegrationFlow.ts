@@ -120,8 +120,10 @@ export function useIntegrationFlow(params: FlowParams) {
       const res = await fn();
       if (res.success === false) { setError(res.message || fallback); await refreshRepoData(selectedRepo); return false; }
       setNotice(res.message || fallback);
-      await refreshRepoData(selectedRepo);
-      if (onWorktreesChanged) await onWorktreesChanged(selectedRepo);
+      await Promise.all([
+        refreshRepoData(selectedRepo),
+        onWorktreesChanged ? onWorktreesChanged(selectedRepo) : Promise.resolve(),
+      ]);
       return true;
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); }
   };
@@ -182,8 +184,10 @@ export function useIntegrationFlow(params: FlowParams) {
           setError(res.op_result.message);
         } else {
           setNotice(res.op_result?.message || `${getModeLabel(integrationMode)}: ${source} → ${target}`);
-          await refreshRepoData(selectedRepo);
-          if (onWorktreesChanged) await onWorktreesChanged(selectedRepo);
+          await Promise.all([
+            refreshRepoData(selectedRepo),
+            onWorktreesChanged ? onWorktreesChanged(selectedRepo) : Promise.resolve(),
+          ]);
         }
       }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }

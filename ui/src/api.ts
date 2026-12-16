@@ -38,7 +38,11 @@ export const api = {
     request<UpdateCheckResponse>(`./api/update/check${force ? '?force=true' : ''}`),
   getUpdateStatus: () => request<UpdateStatusResponse>('./api/update/status'),
   installUpdate: () =>
-    request<UpdateStatusResponse>('./api/update/install', { method: 'POST', body: '{}' }),
+    request<UpdateStatusResponse>('./api/update/install', {
+      method: 'POST',
+      body: '{}',
+      timeoutMs: 180_000,
+    }),
   getRepos: () => request<ReposResponse>('./api/repos'),
   saveConfig: (config: ScannerConfig) =>
     request<ReposResponse>('./api/config', { method: 'POST', body: JSON.stringify(config) }),

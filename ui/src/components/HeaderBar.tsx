@@ -108,9 +108,8 @@ export function HeaderBar({
           type="button"
           className="gw-btn"
           onClick={onRefresh}
-          disabled={busy}
-          title="Refresh repository status"
-          aria-label="Refresh repository status"
+          title="Reload widget"
+          aria-label="Reload widget"
         >
           ↻
         </button>

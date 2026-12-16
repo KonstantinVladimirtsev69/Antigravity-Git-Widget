@@ -5,9 +5,14 @@ use crate::{
     graph::{get_github_url_for_remote},
 };
 use serde::{Deserialize, Serialize};
-use std::{path::Path, process::Stdio};
+use std::{path::Path, process::{Output, Stdio}, time::Duration};
 use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
+use tokio::time::timeout;
+
+const PRS_CURL_CONNECT_TIMEOUT_SECS: u64 = 5;
+const PRS_CURL_MAX_TIME_SECS: u64 = 8;
+const PRS_PROCESS_TIMEOUT_SECS: u64 = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PullRequestInfo {
@@ -64,34 +69,64 @@ pub fn parse_github_rest_prs_json(raw: &str) -> Option<Vec<PullRequestInfo>> {
     Some(prs)
 }
 
+pub fn build_prs_curl_args(url: &str, has_stdin_cfg: bool) -> Vec<String> {
+    let mut args = vec![
+        "--connect-timeout".to_string(),
+        PRS_CURL_CONNECT_TIMEOUT_SECS.to_string(),
+        "--max-time".to_string(),
+        PRS_CURL_MAX_TIME_SECS.to_string(),
+        "-sS".to_string(),
+        "-H".to_string(),
+        "Accept: application/vnd.github+json".to_string(),
+        "-H".to_string(),
+        "User-Agent: antigravity-git-widget".to_string(),
+    ];
+    if has_stdin_cfg {
+        args.push("-K".to_string());
+        args.push("-".to_string());
+    }
+    args.push(url.to_string());
+    args
+}
+
+pub async fn wait_command_output_with_timeout(
+    mut child: Child,
+    stdin_bytes: Option<&[u8]>,
+    limit: Duration,
+) -> Option<Output> {
+    if let (Some(bytes), Some(mut stdin)) = (stdin_bytes, child.stdin.take()) {
+        let _ = stdin.write_all(bytes).await;
+        drop(stdin);
+    }
+    match timeout(limit, child.wait_with_output()).await {
+        Ok(Ok(out)) => Some(out),
+        Ok(Err(_)) | Err(_) => None,
+    }
+}
+
 async fn fetch_prs_via_rest(owner: &str, repo: &str, token: Option<&str>) -> Option<Vec<PullRequestInfo>> {
     let url = format!("https://api.github.com/repos/{owner}/{repo}/pulls?state=open&per_page=15");
-    let mut cmd = Command::new(curl_binary());
-    cmd.args([
-        "-sS",
-        "-H",
-        "Accept: application/vnd.github+json",
-        "-H",
-        "User-Agent: antigravity-git-widget",
-    ]);
     let cfg_stdin = token.map(|t| {
         let sanitized = t.trim().replace(['\r', '\n', '"'], "");
         format!("header = \"Authorization: Bearer {sanitized}\"\n")
     });
-    if cfg_stdin.is_some() {
-        cmd.args(["-K", "-"]).stdin(Stdio::piped());
-    } else {
-        cmd.stdin(Stdio::null());
-    }
-    cmd.arg(&url).stdout(Stdio::piped()).stderr(Stdio::null());
+    let args = build_prs_curl_args(&url, cfg_stdin.is_some());
+    let mut cmd = Command::new(curl_binary());
+    cmd.args(&args)
+        .stdin(if cfg_stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
 
-    let mut child = cmd.spawn().ok()?;
-    if let (Some(cfg), Some(mut stdin)) = (cfg_stdin, child.stdin.take()) {
-        let _ = stdin.write_all(cfg.as_bytes()).await;
-    }
-    let out = child.wait_with_output().await.ok()?;
+    let child = cmd.spawn().ok()?;
+    let out = wait_command_output_with_timeout(
+        child,
+        cfg_stdin.as_deref().map(str::as_bytes),
+        Duration::from_secs(PRS_PROCESS_TIMEOUT_SECS),
+    )
+    .await?;
     if !out.status.success() {
         return None;
     }
@@ -113,11 +148,18 @@ async fn fetch_prs_via_gh_cli(repo_path: &Path, owner_repo: &str) -> Option<Vec<
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
 
-    let out = cmd.output().await.ok()?;
+    let child = cmd.spawn().ok()?;
+    let out = wait_command_output_with_timeout(
+        child,
+        None,
+        Duration::from_secs(PRS_PROCESS_TIMEOUT_SECS),
+    )
+    .await?;
     if !out.status.success() {
         return None;
     }

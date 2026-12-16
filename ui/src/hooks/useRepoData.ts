@@ -101,27 +101,32 @@ export function useRepoData(
       opts: { mode: 'working' | 'branch' | 'commit'; commitHash: string; allBranches: boolean; author: string },
       isCurrent: () => boolean,
     ) => {
-      const needCommits = tab === 'diff' || opts.mode === 'commit';
-      const needDiff = tab === 'diff' || opts.mode !== 'working' || st.changes.length > 0;
-      const [gr, cm, pr] = await Promise.all([
-        api.getGraph(repoPath, opts.allBranches, opts.author || undefined, remote || undefined),
-        needCommits ? api.getCommits(repoPath) : Promise.resolve<CommitInfo[] | null>(null),
-        st.remotes.length > 0 ? api.getPrs(repoPath, remote || undefined).catch(() => null) : Promise.resolve<PrListResponse | null>(null),
-      ]);
-      if (!isCurrent()) return;
-      setGraphData(gr);
-      setPrData(pr);
-      if (cm) {
-        setCommits(cm);
-        if (!opts.commitHash && cm[0]?.hash) setSelectedCommit(cm[0].hash);
-      }
-      const effectiveCommit = opts.commitHash || cm?.[0]?.hash || '';
-      if (needDiff) {
-        const df = await api.getDiff(repoPath, opts.mode, opts.mode === 'commit' ? effectiveCommit : undefined);
+      try {
+        const needCommits = tab === 'diff' || opts.mode === 'commit';
+        const needDiff = tab === 'diff' || opts.mode !== 'working' || st.changes.length > 0;
+        const [gr, cm, pr] = await Promise.all([
+          api.getGraph(repoPath, opts.allBranches, opts.author || undefined, remote || undefined).catch(() => null),
+          needCommits ? api.getCommits(repoPath).catch(() => null) : Promise.resolve<CommitInfo[] | null>(null),
+          st.remotes.length > 0 ? api.getPrs(repoPath, remote || undefined).catch(() => null) : Promise.resolve<PrListResponse | null>(null),
+        ]);
         if (!isCurrent()) return;
-        setDiffFiles(df);
-      } else {
-        setDiffFiles([]);
+        if (gr) setGraphData(gr);
+        if (st.remotes.length === 0) setPrData(null);
+        else if (pr) setPrData(pr);
+        if (cm) {
+          setCommits(cm);
+          if (!opts.commitHash && cm[0]?.hash) setSelectedCommit(cm[0].hash);
+        }
+        const effectiveCommit = opts.commitHash || cm?.[0]?.hash || '';
+        if (needDiff) {
+          const df = await api.getDiff(repoPath, opts.mode, opts.mode === 'commit' ? effectiveCommit : undefined).catch(() => null);
+          if (!isCurrent()) return;
+          if (df) setDiffFiles(df);
+        } else {
+          setDiffFiles([]);
+        }
+      } catch {
+        // Keep primary status unlocked; secondary panels retry on next poll/action.
       }
     },
     [tab],
@@ -176,7 +181,8 @@ export function useRepoData(
         applyMergeTargetDefault(st);
 
         if (opts?.lightweight && !sigChanged) return;
-        await loadSecondaryData(repoPath, st, resolvedRemote, { mode, commitHash, allBranches, author }, isCurrent);
+        // Run graph/PR/diff fetches in the background so slow network calls never keep `busy` locked.
+        void loadSecondaryData(repoPath, st, resolvedRemote, { mode, commitHash, allBranches, author }, isCurrent);
       } catch (e) {
         if (isCurrent()) onError(e instanceof Error ? e.message : String(e));
       } finally {

@@ -26,6 +26,18 @@ declare global {
   }
 }
 
+const RELOAD_REPO_STORAGE_KEY = 'gw.reloadSelectedRepo';
+
+function consumeReloadSavedRepo(): string | null {
+  try {
+    const val = window.sessionStorage.getItem(RELOAD_REPO_STORAGE_KEY);
+    if (val !== null) window.sessionStorage.removeItem(RELOAD_REPO_STORAGE_KEY);
+    return val && val.trim() ? val : null;
+  } catch {
+    return null;
+  }
+}
+
 function parentDirOf(targetPath: string): string | null {
   const cleaned = targetPath.trim().replace(/[\\/]+$/, '');
   const idx = Math.max(cleaned.lastIndexOf('\\'), cleaned.lastIndexOf('/'));
@@ -80,6 +92,12 @@ export default function App() {
           flow.setIntegrationMode(res.config.integration_mode);
           try { window.localStorage.setItem(MODE_STORAGE_KEY, res.config.integration_mode); } catch { /* ignore */ }
         }
+        const reloadSavedRepo = consumeReloadSavedRepo();
+        if (reloadSavedRepo) {
+          data.setAutoMatched(false);
+          data.setSelectedRepo(reloadSavedRepo);
+          return;
+        }
         const uris = window.__gwBridge?.workspaceUris ?? [];
         if (uris.length > 0) {
           const matched = await api.resolveWorkspace(uris);
@@ -108,6 +126,14 @@ export default function App() {
       });
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reloadWidget = useCallback(() => {
+    try {
+      if (data.selectedRepo) window.sessionStorage.setItem(RELOAD_REPO_STORAGE_KEY, data.selectedRepo);
+      else window.sessionStorage.removeItem(RELOAD_REPO_STORAGE_KEY);
+    } catch { /* ignore */ }
+    window.location.reload();
+  }, [data.selectedRepo]);
 
   const { status, selectedRepo } = data;
   const diffCount =
@@ -141,7 +167,7 @@ export default function App() {
         onToggleCloneModal={() => (clone.modalOpen ? clone.closeModal() : clone.openModal())}
         onToggleNotifications={() => notifications.setModalOpen((v) => !v)}
         onSelectRepo={(val) => { data.setAutoMatched(false); data.setSelectedRepo(val); }}
-        onRefresh={() => { void data.refreshRepos(); void data.refreshRepoData(selectedRepo); void worktrees.refreshWorktrees(selectedRepo); }}
+        onRefresh={reloadWidget}
         onToggleSettings={() => setShowSettings((v) => !v)}
         onSelectRemote={(r) => void data.switchRemote(r)}
         onToggleRemoteForm={() => setShowRemoteForm((v) => !v)}
