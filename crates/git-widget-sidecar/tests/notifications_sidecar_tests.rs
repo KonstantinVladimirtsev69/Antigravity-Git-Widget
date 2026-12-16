@@ -141,6 +141,7 @@ async fn ac7_and_ac10_toast_fires_only_when_unfocused_and_never_repeats_after_re
         name: "bob".into(),
         path: bob.to_string_lossy().to_string(),
         is_worktree: false,
+        main_repo_path: None,
     }];
 
     // Focused window suppresses toast
@@ -291,6 +292,7 @@ async fn cr04_in_flight_guard_releases_on_dropped_future() {
         name: "alice".into(),
         path: alice.to_string_lossy().to_string(),
         is_worktree: false,
+        main_repo_path: None,
     };
 
     // Abort/drop poll_single_repo mid-flight
@@ -381,6 +383,7 @@ async fn in03_self_ping_done_suppresses_toast() {
         name: "alice".into(),
         path: alice.to_string_lossy().to_string(),
         is_worktree: false,
+        main_repo_path: None,
     };
     mgr.poll_repos_now(&[repo], &cfg, false).await;
     let events = toast.events.lock().unwrap();

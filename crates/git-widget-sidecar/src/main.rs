@@ -46,6 +46,10 @@ use git_widget_sidecar::{
     },
     routes::{self, get_repos, init_config, post_config, status_handler, AppState},
     self_update, t3_installer, t3_watch, update_routes,
+    worktree_routes::{
+        add_worktree_handler, list_worktrees_handler, prune_worktrees_handler,
+        remove_worktree_handler,
+    },
 };
 use github_routes::{
     create_github_repo_handler, oauth_logout_handler, oauth_poll_handler, oauth_start_handler,
@@ -164,6 +168,10 @@ async fn run_server(port: u16, port_file: Option<PathBuf>, is_serve_mode: bool) 
         .route("/api/git/branch-create", post(create_branch_handler))
         .route("/api/git/branch-delete", post(delete_branch_handler))
         .route("/api/git/branch-checkout-remote", post(checkout_remote_handler))
+        .route("/api/worktrees", get(list_worktrees_handler))
+        .route("/api/worktrees/add", post(add_worktree_handler))
+        .route("/api/worktrees/remove", post(remove_worktree_handler))
+        .route("/api/worktrees/prune", post(prune_worktrees_handler))
         .route("/api/git/undo-commit", post(undo_commit_handler))
         .route("/api/git/cherry-pick", post(cherry_pick_handler))
         .route("/api/git/stage-all", post(stage_all_handler))

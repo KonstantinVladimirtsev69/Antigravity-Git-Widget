@@ -134,11 +134,13 @@ pub async fn apply_remote_scoped_tracking(
         let candidate = format!("{remote}/{branch}");
         let has_remote = remote_branches.iter().any(|rb| rb == &candidate);
         let entry = tracking.entry(branch.clone()).or_default();
+        let last_commit_date = entry.last_commit_date.clone();
         *entry = BranchTracking {
             upstream: has_remote.then(|| candidate.clone()),
             ahead: 0,
             behind: 0,
             gone: false,
+            last_commit_date,
         };
         if !has_remote {
             continue;

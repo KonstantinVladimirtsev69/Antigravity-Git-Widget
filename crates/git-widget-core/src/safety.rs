@@ -36,6 +36,10 @@ pub struct GuardedOpOutcome {
     pub dirty_files: Vec<String>,
     pub op_result: Option<OpResult>,
     pub stash_restored: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_repo_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dirty_repo_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,6 +73,8 @@ pub(crate) async fn prepare_dirty_tree(
                     dirty_files,
                     op_result: None,
                     stash_restored: false,
+                    target_repo_path: None,
+                    dirty_repo_path: None,
                 }),
                 false,
             ))
@@ -163,6 +169,8 @@ pub async fn run_with_dirty_guard_for_remote(
         dirty_files: Vec::new(),
         op_result: Some(op_res),
         stash_restored,
+        target_repo_path: None,
+        dirty_repo_path: None,
     })
 }
 

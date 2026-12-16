@@ -24,6 +24,8 @@ import type {
   SwitchRemoteResponse,
   UpdateCheckResponse,
   UpdateStatusResponse,
+  WorktreeListResponse,
+  WorktreeOpResult,
 } from './types';
 import { ApiError, CONVERSATION_ID, request } from './utils/http';
 
@@ -36,7 +38,11 @@ export const api = {
     request<UpdateCheckResponse>(`./api/update/check${force ? '?force=true' : ''}`),
   getUpdateStatus: () => request<UpdateStatusResponse>('./api/update/status'),
   installUpdate: () =>
-    request<UpdateStatusResponse>('./api/update/install', { method: 'POST', body: '{}' }),
+    request<UpdateStatusResponse>('./api/update/install', {
+      method: 'POST',
+      body: '{}',
+      timeoutMs: 180_000,
+    }),
   getRepos: () => request<ReposResponse>('./api/repos'),
   saveConfig: (config: ScannerConfig) =>
     request<ReposResponse>('./api/config', { method: 'POST', body: JSON.stringify(config) }),
@@ -260,4 +266,26 @@ export const api = {
       body: JSON.stringify({ path }),
     });
   },
+  listWorktrees: (repo: string) =>
+    request<WorktreeListResponse>(`./api/worktrees?repo=${encodeURIComponent(repo)}`),
+  addWorktree: (repo: string, branch: string, baseBranch?: string) =>
+    request<WorktreeOpResult>('./api/worktrees/add', {
+      method: 'POST',
+      body: JSON.stringify({ repo, branch, base_branch: baseBranch || undefined }),
+    }),
+  removeWorktree: (repo: string, worktreePath: string, force: boolean, deleteBranch: boolean) =>
+    request<WorktreeOpResult>('./api/worktrees/remove', {
+      method: 'POST',
+      body: JSON.stringify({
+        repo,
+        worktree_path: worktreePath,
+        force,
+        delete_branch: deleteBranch,
+      }),
+    }),
+  pruneWorktrees: (repo: string) =>
+    request<WorktreeOpResult>('./api/worktrees/prune', {
+      method: 'POST',
+      body: JSON.stringify({ repo }),
+    }),
 };

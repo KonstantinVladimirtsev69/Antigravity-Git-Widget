@@ -2,6 +2,38 @@ export interface RepoInfo {
   name: string;
   path: string;
   is_worktree: boolean;
+  main_repo_path?: string | null;
+}
+
+export interface WorktreeInfo {
+  path: string;
+  name: string;
+  branch: string | null;
+  head_short: string;
+  is_main: boolean;
+  is_current: boolean;
+  is_locked: boolean;
+  is_prunable: boolean;
+  prunable_reason?: string | null;
+  is_dirty: boolean;
+  dirty_count: number;
+  is_merged: boolean;
+  last_commit_date: string;
+}
+
+export interface WorktreeListResponse {
+  main_repo_path: string;
+  current_path: string;
+  base_branch: string;
+  has_prunable: boolean;
+  worktrees: WorktreeInfo[];
+}
+
+export interface WorktreeOpResult {
+  success: boolean;
+  message: string;
+  worktree_path?: string | null;
+  branch?: string | null;
 }
 
 export type IntegrationMode = 'merge' | 'merge_no_ff' | 'squash' | 'rebase' | 'ff_only';
@@ -11,6 +43,7 @@ export interface BranchTracking {
   ahead: number;
   behind: number;
   gone: boolean;
+  last_commit_date?: string | null;
 }
 
 export interface BranchSyncState {
@@ -145,6 +178,8 @@ export interface RepoStatus {
   remote_branches: string[];
   remotes: string[];
   branch_tracking: Record<string, BranchTracking>;
+  remote_branch_dates?: Record<string, string>;
+  branch_worktrees?: Record<string, string>;
 }
 
 export interface SwitchRemoteResponse {
@@ -256,6 +291,8 @@ export interface GuardedOpOutcome {
   dirty_files: string[];
   op_result: OpResult | null;
   stash_restored: boolean;
+  target_repo_path?: string | null;
+  dirty_repo_path?: string | null;
 }
 
 export interface ActionPreview {

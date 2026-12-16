@@ -17,11 +17,24 @@ import { useIntegrationFlow } from './hooks/useIntegrationFlow';
 import { useNotificationActions } from './hooks/useNotificationActions';
 import { useNotifications } from './hooks/useNotifications';
 import { MODE_STORAGE_KEY, VALID_MODES, useRepoData } from './hooks/useRepoData';
+import { useWorktrees } from './hooks/useWorktrees';
 import { IS_T3_HOST, deliverPromptToHost } from './utils/hostBridge';
 
 declare global {
   interface Window {
     __gwBridge?: { workspaceUris: string[]; subscribe: (fn: (uris: string[]) => void) => () => void };
+  }
+}
+
+const RELOAD_REPO_STORAGE_KEY = 'gw.reloadSelectedRepo';
+
+function consumeReloadSavedRepo(): string | null {
+  try {
+    const val = window.sessionStorage.getItem(RELOAD_REPO_STORAGE_KEY);
+    if (val !== null) window.sessionStorage.removeItem(RELOAD_REPO_STORAGE_KEY);
+    return val && val.trim() ? val : null;
+  } catch {
+    return null;
   }
 }
 
@@ -48,6 +61,14 @@ export default function App() {
   const clone = useClone((targetPath) => onCloneSuccessRef.current(targetPath));
   const data = useRepoData(busy, showSettings || showRemoteForm || updater.modalOpen || clone.modalOpen || showNotifyModal, setError, clearMessages);
   const notifications = useNotifications(data.selectedRepo);
+  const worktrees = useWorktrees({
+    selectedRepo: data.selectedRepo,
+    setBusy,
+    setNotice,
+    setError,
+    onSelectRepo: data.selectRepoKeepingMessages,
+    refreshRepoData: data.refreshRepoData,
+  });
   onCloneSuccessRef.current = (targetPath: string) => {
     data.addAdHocRepo(targetPath);
     const parent = parentDirOf(targetPath);
@@ -57,6 +78,8 @@ export default function App() {
     selectedRepo: data.selectedRepo, status: data.status, selectedRemote: data.selectedRemote,
     mergeTarget: data.mergeTarget, busy, setBusy, setNotice, setError,
     activeRepoRef: data.activeRepoRef, lastFetchAtRef: data.lastFetchAtRef, refreshRepoData: data.refreshRepoData,
+    onSelectRepo: data.selectRepoKeepingMessages,
+    onWorktreesChanged: worktrees.refreshWorktrees,
   });
 
   useEffect(() => {
@@ -68,6 +91,12 @@ export default function App() {
         if (res.config.integration_mode && VALID_MODES.includes(res.config.integration_mode)) {
           flow.setIntegrationMode(res.config.integration_mode);
           try { window.localStorage.setItem(MODE_STORAGE_KEY, res.config.integration_mode); } catch { /* ignore */ }
+        }
+        const reloadSavedRepo = consumeReloadSavedRepo();
+        if (reloadSavedRepo) {
+          data.setAutoMatched(false);
+          data.setSelectedRepo(reloadSavedRepo);
+          return;
         }
         const uris = window.__gwBridge?.workspaceUris ?? [];
         if (uris.length > 0) {
@@ -98,6 +127,14 @@ export default function App() {
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const reloadWidget = useCallback(() => {
+    try {
+      if (data.selectedRepo) window.sessionStorage.setItem(RELOAD_REPO_STORAGE_KEY, data.selectedRepo);
+      else window.sessionStorage.removeItem(RELOAD_REPO_STORAGE_KEY);
+    } catch { /* ignore */ }
+    window.location.reload();
+  }, [data.selectedRepo]);
+
   const { status, selectedRepo } = data;
   const diffCount =
     data.tab === 'diff' || data.diffMode !== 'working'
@@ -121,7 +158,7 @@ export default function App() {
   return (
     <div className="gw-stack">
       <HeaderBar
-        selectedRepo={selectedRepo} repoOptions={data.repoOptions} status={status}
+        selectedRepo={data.getDisplayRepoValue(worktrees.worktreeData?.main_repo_path)} repoOptions={data.repoOptions} status={status}
         selectedRemote={data.selectedRemote} githubUrl={data.graphData?.github_url ?? null}
         tab={data.tab} diffCount={diffCount} busy={busy} updateVersion={updater.availableVersion}
         updateInProgress={updater.isInstalling} cloneInProgress={Boolean(clone.status?.in_progress)}
@@ -130,7 +167,7 @@ export default function App() {
         onToggleCloneModal={() => (clone.modalOpen ? clone.closeModal() : clone.openModal())}
         onToggleNotifications={() => notifications.setModalOpen((v) => !v)}
         onSelectRepo={(val) => { data.setAutoMatched(false); data.setSelectedRepo(val); }}
-        onRefresh={() => { void data.refreshRepos(); void data.refreshRepoData(selectedRepo); }}
+        onRefresh={reloadWidget}
         onToggleSettings={() => setShowSettings((v) => !v)}
         onSelectRemote={(r) => void data.switchRemote(r)}
         onToggleRemoteForm={() => setShowRemoteForm((v) => !v)}
@@ -204,9 +241,23 @@ export default function App() {
       {data.tab === 'flow' && status && (
         <>
           <BranchPanel
-            status={status} selectedRemote={data.selectedRemote} mergeTarget={data.mergeTarget}
+            selectedRepo={selectedRepo}
+            status={status}
+            worktreeData={worktrees.worktreeData}
+            selectedRemote={data.selectedRemote} mergeTarget={data.mergeTarget}
             mergeDir={flow.mergeDir} integrationMode={flow.integrationMode} dualSync={flow.dualSync}
             scanningSync={flow.scanningSync} busy={busy}
+            onSelectWorktree={(path, branchHint) => {
+              data.selectRepoKeepingMessages(path);
+              if (branchHint) {
+                const wtName = path.split(/[\\/]/).pop() || path;
+                setNotice(`Switched to worktree ${wtName} (${branchHint})`);
+              }
+            }}
+            onCreateWorktree={worktrees.createWorktree}
+            onRemoveWorktree={worktrees.removeWorktree}
+            onPruneWorktrees={worktrees.pruneWorktrees}
+            onOpenWorktreeFolder={worktrees.openWorktreeFolder}
             onCheckoutLocal={(b) => void flow.executeGuarded('checkout', b, { mode: 'fail_if_dirty' })}
             onCheckoutRemote={(rb) => void flow.runSimple(() => api.checkoutRemote(selectedRepo, rb, data.selectedRemote || undefined))}
             onCreateBranch={async (n) => { await flow.runSimple(() => api.createBranch(selectedRepo, n)); }}

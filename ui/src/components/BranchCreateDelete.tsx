@@ -33,6 +33,9 @@ export function BranchCreateDelete({
   return (
     <>
       <div className="gw-row">
+        <span className="gw-muted" style={{ fontSize: 10.5, fontWeight: 600, width: 20, flexShrink: 0 }}>
+          BR
+        </span>
         <div style={{ flex: 1, minWidth: 0 }}>{children}</div>
         <button
           type="button"

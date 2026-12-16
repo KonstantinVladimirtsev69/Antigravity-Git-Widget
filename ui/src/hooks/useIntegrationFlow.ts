@@ -12,6 +12,7 @@ import type {
   RepoStatus,
 } from '../types';
 import { isProtectedBranch } from '../utils/fileHelpers';
+import { normalizeWinPath } from '../utils/repoOptions';
 import { MODE_STORAGE_KEY, VALID_MODES } from './useRepoData';
 import type { RefreshOptions } from './useRepoData';
 
@@ -35,10 +36,12 @@ interface FlowParams {
   activeRepoRef: MutableRefObject<string>;
   lastFetchAtRef: MutableRefObject<number>;
   refreshRepoData: (repo: string, opts?: RefreshOptions) => Promise<void>;
+  onSelectRepo?: (path: string) => void;
+  onWorktreesChanged?: (repo: string) => Promise<void>;
 }
 
 export function useIntegrationFlow(params: FlowParams) {
-  const { selectedRepo, status, selectedRemote, mergeTarget, busy, setBusy, setNotice, setError, activeRepoRef, lastFetchAtRef, refreshRepoData } = params;
+  const { selectedRepo, status, selectedRemote, mergeTarget, busy, setBusy, setNotice, setError, activeRepoRef, lastFetchAtRef, refreshRepoData, onSelectRepo, onWorktreesChanged } = params;
   const [mergeDir, setMergeDir] = useState<'into_current' | 'current_into_target'>('current_into_target');
   const [integrationMode, setIntegrationMode] = useState<IntegrationMode>(loadStoredMode);
   const [dualSync, setDualSync] = useState<DualBranchSync | null>(null);
@@ -118,7 +121,10 @@ export function useIntegrationFlow(params: FlowParams) {
       const res = await fn();
       if (res.success === false) { setError(res.message || fallback); await refreshRepoData(selectedRepo); return false; }
       setNotice(res.message || fallback);
-      await refreshRepoData(selectedRepo);
+      await Promise.all([
+        refreshRepoData(selectedRepo),
+        onWorktreesChanged ? onWorktreesChanged(selectedRepo) : Promise.resolve(),
+      ]);
       return true;
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); }
   };
@@ -168,12 +174,30 @@ export function useIntegrationFlow(params: FlowParams) {
     try {
       const res = await api.integrate(selectedRepo, source, target, integrationMode, strategy);
       if (res.blocked_dirty) {
-        setDirtyPrompt({ kind: 'integrate', target: `${source} → ${target}`, files: res.dirty_files, integratePair: { source, target } });
+        const wtName = res.dirty_repo_path?.split(/[\\/]/).pop();
+        const dirtyTarget = wtName ? `${source} → ${target} in ${wtName}` : `${source} → ${target}`;
+        setDirtyPrompt({ kind: 'integrate', target: dirtyTarget, files: res.dirty_files, integratePair: { source, target } });
       } else {
         setDirtyPrompt(null);
         lastFetchAtRef.current = Date.now();
-        setNotice(res.op_result?.message || `${getModeLabel(integrationMode)}: ${source} → ${target}`);
-        await refreshRepoData(selectedRepo);
+        const nextRepo = res.target_repo_path;
+        const switchedRepo = Boolean(
+          nextRepo && onSelectRepo && normalizeWinPath(nextRepo) !== normalizeWinPath(selectedRepo),
+        );
+        if (res.op_result?.has_conflicts && nextRepo && onSelectRepo) {
+          onSelectRepo(nextRepo);
+          setError(res.op_result.message);
+        } else {
+          setNotice(res.op_result?.message || `${getModeLabel(integrationMode)}: ${source} → ${target}`);
+          if (switchedRepo && nextRepo && onSelectRepo) {
+            onSelectRepo(nextRepo);
+          } else {
+            await Promise.all([
+              refreshRepoData(selectedRepo),
+              onWorktreesChanged ? onWorktreesChanged(selectedRepo) : Promise.resolve(),
+            ]);
+          }
+        }
       }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   };

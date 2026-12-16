@@ -14,13 +14,47 @@ const params = new URLSearchParams(window.location.search);
 const SIDE_TOKEN = params.get('token') ?? '';
 export const CONVERSATION_ID = params.get('conversationId') ?? '';
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
+const DEFAULT_TIMEOUT_MS = 45_000;
+
+export type RequestOptions = RequestInit & {
+  timeoutMs?: number;
+};
+
+export async function request<T>(path: string, init?: RequestOptions): Promise<T> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...fetchInit } = init ?? {};
+  const headers = new Headers(fetchInit.headers);
   headers.set('Content-Type', 'application/json');
   if (SIDE_TOKEN) {
     headers.set('X-Sidecar-Token', SIDE_TOKEN);
   }
-  const res = await fetch(path, { ...init, headers });
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer = timeoutMs > 0
+    ? globalThis.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs)
+    : undefined;
+
+  let res: Response;
+  try {
+    res = await fetch(path, { ...fetchInit, headers, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(408, `Request timed out after ${Math.ceil(timeoutMs / 1000)}s`);
+    }
+    throw err;
+  } finally {
+    if (timer !== undefined) globalThis.clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+  }
+
   const text = await res.text();
   if (!res.ok) {
     let parsed: unknown;

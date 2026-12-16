@@ -19,3 +19,4 @@ pub mod notifications;
 pub mod routes;
 pub mod self_update;
 pub mod update_routes;
+pub mod worktree_routes;

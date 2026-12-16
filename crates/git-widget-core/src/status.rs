@@ -39,6 +39,10 @@ pub struct RepoStatus {
     pub remote_branches: Vec<String>,
     pub remotes: Vec<String>,
     pub branch_tracking: HashMap<String, BranchTracking>,
+    #[serde(default)]
+    pub remote_branch_dates: HashMap<String, String>,
+    #[serde(default)]
+    pub branch_worktrees: HashMap<String, String>,
 }
 
 /// Reads full status (`git status --porcelain=v2 --branch`) and branch list concurrently.
@@ -58,14 +62,15 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
         return Err(CoreError::NotAGitRepo(repo_path.to_string_lossy().to_string()));
     }
 
-    let (status_res, remotes, branches_res, git_dir) = tokio::join!(
+    let (status_res, remotes, branches_res, git_dir, branch_worktrees) = tokio::join!(
         run_git(repo_path, &["status", "--porcelain=v2", "--branch"], LOCAL_TIMEOUT_SECS),
         list_remotes(repo_path),
         list_branches(repo_path),
         resolve_git_dir(repo_path, &dot_git),
+        crate::worktrees::map_branch_worktrees(repo_path),
     );
     let status_out = status_res?;
-    let (mut local_branches, remote_branches, mut branch_tracking) = branches_res?;
+    let (mut local_branches, remote_branches, mut branch_tracking, remote_branch_dates) = branches_res?;
 
     let mut branch = String::from("HEAD");
     let mut upstream = None;
@@ -173,6 +178,8 @@ pub async fn get_status_for_remote(repo_path: &Path, remote: Option<&str>) -> Re
         remote_branches,
         remotes,
         branch_tracking,
+        remote_branch_dates,
+        branch_worktrees,
     })
 }
 
@@ -196,21 +203,31 @@ async fn resolve_git_dir(repo_path: &Path, dot_git: &Path) -> PathBuf {
 
 async fn list_branches(
     repo_path: &Path,
-) -> Result<(Vec<String>, Vec<String>, HashMap<String, BranchTracking>)> {
+) -> Result<(
+    Vec<String>,
+    Vec<String>,
+    HashMap<String, BranchTracking>,
+    HashMap<String, String>,
+)> {
     let (local_res, remote_res) = tokio::join!(
         run_git(
             repo_path,
             &[
                 "for-each-ref",
                 "--sort=-committerdate",
-                "--format=%(refname:short)\t%(upstream:short)\t%(upstream:track,nobracket)",
+                "--format=%(refname:short)\t%(upstream:short)\t%(upstream:track,nobracket)\t%(committerdate:format:%d.%m)",
                 "refs/heads",
             ],
             LOCAL_TIMEOUT_SECS,
         ),
         run_git(
             repo_path,
-            &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/remotes"],
+            &[
+                "for-each-ref",
+                "--sort=-committerdate",
+                "--format=%(refname:short)\t%(committerdate:format:%d.%m)",
+                "refs/remotes",
+            ],
             LOCAL_TIMEOUT_SECS,
         ),
     );
@@ -220,13 +237,14 @@ async fn list_branches(
     let mut local = Vec::new();
     let mut tracking = HashMap::new();
     for line in local_out.stdout.lines().map(str::trim_end).filter(|l| !l.is_empty()) {
-        let mut parts = line.splitn(3, '\t');
+        let mut parts = line.splitn(4, '\t');
         let name = parts.next().unwrap_or("").trim().to_string();
         if name.is_empty() {
             continue;
         }
         let up_raw = parts.next().unwrap_or("").trim();
         let (ahead, behind, gone) = parse_track_counts(parts.next().unwrap_or("").trim());
+        let date_raw = parts.next().unwrap_or("").trim();
         tracking.insert(
             name.clone(),
             BranchTracking {
@@ -234,19 +252,27 @@ async fn list_branches(
                 ahead,
                 behind,
                 gone,
+                last_commit_date: (!date_raw.is_empty()).then(|| date_raw.to_string()),
             },
         );
         local.push(name);
     }
 
-    let remote = remote_out
-        .stdout
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && l.contains('/') && !l.ends_with("/HEAD"))
-        .map(ToString::to_string)
-        .collect();
-    Ok((local, remote, tracking))
+    let mut remote = Vec::new();
+    let mut remote_dates = HashMap::new();
+    for line in remote_out.stdout.lines().map(str::trim_end).filter(|l| !l.is_empty()) {
+        let mut parts = line.splitn(2, '\t');
+        let name = parts.next().unwrap_or("").trim();
+        if name.is_empty() || !name.contains('/') || name.ends_with("/HEAD") {
+            continue;
+        }
+        let date_raw = parts.next().unwrap_or("").trim();
+        if !date_raw.is_empty() {
+            remote_dates.insert(name.to_string(), date_raw.to_string());
+        }
+        remote.push(name.to_string());
+    }
+    Ok((local, remote, tracking, remote_dates))
 }
 
 async fn fill_fallback_tracking(

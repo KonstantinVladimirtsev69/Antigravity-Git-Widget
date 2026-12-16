@@ -156,6 +156,7 @@ async fn execute_mode(
 }
 
 /// Atomically runs dirty-tree guard -> checkout `target` (if needed) -> integration -> stash pop.
+/// When `target` is checked out in a different git worktree, executes cleanly inside that worktree.
 pub async fn integrate_branches(
     repo_path: &Path,
     source: &str,
@@ -169,8 +170,23 @@ pub async fn integrate_branches(
         return Err(CoreError::InvalidInput("Source and target branches must be different".to_string()));
     }
 
+    if let Some(dst_wt) = crate::worktrees::resolve_branch_worktree(repo_path, &dst).await? {
+        if crate::worktrees::normalize_win_key(&dst_wt) != crate::worktrees::normalize_win_key(repo_path) {
+            return integrate_in_worktree(&dst_wt, &src, &dst, mode, strategy, false).await;
+        }
+    }
+
     let status = get_status(repo_path).await?;
     ensure_no_active_conflict(&status, "integrate branches")?;
+
+    if status.branch != dst {
+        let wt_list = crate::worktrees::list_worktrees(repo_path).await?;
+        let main_wt = std::path::PathBuf::from(&wt_list.main_repo_path);
+        if crate::worktrees::normalize_win_key(&main_wt) != crate::worktrees::normalize_win_key(repo_path) {
+            return integrate_in_worktree(&main_wt, &src, &dst, mode, strategy, true).await;
+        }
+    }
+
     let (blocked, did_stash) = prepare_dirty_tree(repo_path, &status, strategy).await?;
     if let Some(outcome) = blocked {
         return Ok(outcome);
@@ -201,6 +217,61 @@ pub async fn integrate_branches(
         dirty_files: Vec::new(),
         op_result: Some(op_res),
         stash_restored,
+        target_repo_path: None,
+        dirty_repo_path: None,
+    })
+}
+
+async fn integrate_in_worktree(
+    target_wt: &Path,
+    src: &str,
+    dst: &str,
+    mode: IntegrationMode,
+    strategy: DirtyStrategy,
+    ensure_checkout: bool,
+) -> Result<GuardedOpOutcome> {
+    let wt_clean = crate::worktrees::clean_win_path(target_wt);
+    let wt_name = target_wt
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| wt_clean.clone());
+    let status = get_status(target_wt).await?;
+    ensure_no_active_conflict(&status, "integrate branches")?;
+    let (blocked, did_stash) = prepare_dirty_tree(target_wt, &status, strategy).await?;
+    if let Some(mut outcome) = blocked {
+        outcome.target_repo_path = Some(wt_clean.clone());
+        outcome.dirty_repo_path = Some(wt_clean);
+        return Ok(outcome);
+    }
+
+    if ensure_checkout && status.branch != dst {
+        if let Err(err) = checkout_branch(target_wt, dst).await {
+            if did_stash {
+                let _ = stash_pop(target_wt).await;
+            }
+            return Err(err);
+        }
+    }
+
+    let mut op_res = match execute_mode(target_wt, src, dst, mode).await {
+        Ok(res) => res,
+        Err(err) => {
+            if did_stash && mode != IntegrationMode::Squash {
+                let _ = stash_pop(target_wt).await;
+            }
+            return Err(err);
+        }
+    };
+
+    let stash_restored = finalize_auto_stash(target_wt, did_stash, &mut op_res).await?;
+    op_res.message = format!("{} (in {wt_name})", op_res.message);
+    Ok(GuardedOpOutcome {
+        blocked_dirty: false,
+        dirty_files: Vec::new(),
+        op_result: Some(op_res),
+        stash_restored,
+        target_repo_path: Some(wt_clean),
+        dirty_repo_path: None,
     })
 }
 

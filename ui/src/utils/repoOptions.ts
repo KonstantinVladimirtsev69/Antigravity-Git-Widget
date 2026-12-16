@@ -22,10 +22,16 @@ export function loadAdHocRepos(): RepoInfo[] {
         typeof (item as RepoInfo).name === 'string' &&
         (item as RepoInfo).path.trim().length > 0
       ) {
+        const mainRepo =
+          typeof (item as RepoInfo).main_repo_path === 'string' &&
+          (item as RepoInfo).main_repo_path!.trim().length > 0
+            ? (item as RepoInfo).main_repo_path
+            : undefined;
         result.push({
           name: (item as RepoInfo).name,
           path: (item as RepoInfo).path,
           is_worktree: Boolean((item as RepoInfo).is_worktree),
+          ...(mainRepo ? { main_repo_path: mainRepo } : {}),
         });
       }
     }
@@ -45,22 +51,46 @@ export function saveAdHocRepos(items: RepoInfo[]): void {
 
 export function mergeRepoOptions(repos: RepoInfo[], adHocRepos: RepoInfo[]): PickerOption[] {
   const seen = new Set<string>();
-  const merged: RepoInfo[] = [];
-  for (const repo of repos) {
+  const all: RepoInfo[] = [];
+  for (const repo of [...repos, ...adHocRepos]) {
     const norm = normalizeWinPath(repo.path);
     if (!norm || seen.has(norm)) continue;
     seen.add(norm);
-    merged.push(repo);
+    all.push(repo);
   }
-  for (const repo of adHocRepos) {
-    const norm = normalizeWinPath(repo.path);
-    if (!norm || seen.has(norm)) continue;
-    seen.add(norm);
-    merged.push(repo);
-  }
-  return merged.map((r) => ({
+
+  const mainPaths = new Set(all.filter((r) => !r.is_worktree).map((r) => normalizeWinPath(r.path)));
+  const visible = all.filter((r) => {
+    if (!r.is_worktree) return true;
+    const parent = r.main_repo_path ? normalizeWinPath(r.main_repo_path) : '';
+    return !parent || !mainPaths.has(parent);
+  });
+
+  return visible.map((r) => ({
     value: r.path,
     label: `${r.name}${r.is_worktree ? ' (wt)' : ''}`,
     sub: r.path,
   }));
+}
+
+export function resolveDisplayRepoValue(
+  selectedRepo: string,
+  repos: RepoInfo[],
+  adHocRepos: RepoInfo[],
+  worktreesMainPath?: string | null,
+): string {
+  if (!selectedRepo) return '';
+  if (worktreesMainPath) {
+    const mainNorm = normalizeWinPath(worktreesMainPath);
+    const match = [...repos, ...adHocRepos].find((r) => normalizeWinPath(r.path) === mainNorm);
+    if (match) return match.path;
+  }
+  const selNorm = normalizeWinPath(selectedRepo);
+  const found = [...repos, ...adHocRepos].find((r) => normalizeWinPath(r.path) === selNorm);
+  if (found?.is_worktree && found.main_repo_path) {
+    const mainNorm = normalizeWinPath(found.main_repo_path);
+    const mainRepo = [...repos, ...adHocRepos].find((r) => normalizeWinPath(r.path) === mainNorm);
+    if (mainRepo) return mainRepo.path;
+  }
+  return selectedRepo;
 }
