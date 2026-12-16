@@ -224,3 +224,60 @@ async fn cross_worktree_merge_and_pull_both_work_when_target_is_in_main_worktree
         main_wt.canonicalize().unwrap()
     );
 }
+
+#[tokio::test]
+async fn linked_worktree_merge_into_unopened_target_runs_in_main_worktree_and_returns_target_path() {
+    let tmp = TempDir::new().unwrap();
+    let main_wt = tmp.path().join("app");
+    init_repo(&main_wt);
+    git_sync(&main_wt, &["branch", "developer", "main"]);
+
+    // main_wt stays on `main`; linked task_wt works on `ai/77-feat`
+    let added = add_worktree(&main_wt, "ai/77-feat", Some("developer"))
+        .await
+        .unwrap();
+    let task_wt = Path::new(added.worktree_path.as_deref().unwrap()).to_path_buf();
+    fs::write(task_wt.join("wt-feat.txt"), "feature work\n").unwrap();
+    git_sync(&task_wt, &["add", "."]);
+    git_sync(&task_wt, &["commit", "-m", "feat in linked wt"]);
+
+    // Integrating ai/77-feat -> developer from task_wt must execute in main_wt (root)
+    // and return target_repo_path = Some(main_wt), keeping task_wt untouched on ai/77-feat.
+    let merged = integrate_branches(
+        &task_wt,
+        "ai/77-feat",
+        "developer",
+        IntegrationMode::Merge,
+        DirtyStrategy::FailIfDirty,
+    )
+    .await
+    .unwrap();
+    assert!(!merged.blocked_dirty);
+    assert!(merged.op_result.as_ref().unwrap().success);
+    assert_eq!(
+        Path::new(merged.target_repo_path.as_deref().expect("target_repo_path must point to root"))
+            .canonicalize()
+            .unwrap(),
+        main_wt.canonicalize().unwrap()
+    );
+    assert_eq!(get_status(&main_wt).await.unwrap().branch, "developer");
+    assert!(main_wt.join("wt-feat.txt").exists());
+    assert_eq!(get_status(&task_wt).await.unwrap().branch, "ai/77-feat");
+
+    // Merging developer -> ai/77-feat (← into current) from task_wt stays inside task_wt.
+    fs::write(main_wt.join("dev-extra.txt"), "from dev\n").unwrap();
+    git_sync(&main_wt, &["add", "."]);
+    git_sync(&main_wt, &["commit", "-m", "dev update"]);
+    let synced_back = integrate_branches(
+        &task_wt,
+        "developer",
+        "ai/77-feat",
+        IntegrationMode::Merge,
+        DirtyStrategy::FailIfDirty,
+    )
+    .await
+    .unwrap();
+    assert!(synced_back.op_result.as_ref().unwrap().success);
+    assert!(task_wt.join("dev-extra.txt").exists());
+    assert_eq!(get_status(&task_wt).await.unwrap().branch, "ai/77-feat");
+}

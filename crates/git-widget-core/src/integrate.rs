@@ -172,12 +172,21 @@ pub async fn integrate_branches(
 
     if let Some(dst_wt) = crate::worktrees::resolve_branch_worktree(repo_path, &dst).await? {
         if crate::worktrees::normalize_win_key(&dst_wt) != crate::worktrees::normalize_win_key(repo_path) {
-            return integrate_in_worktree(&dst_wt, &src, &dst, mode, strategy).await;
+            return integrate_in_worktree(&dst_wt, &src, &dst, mode, strategy, false).await;
         }
     }
 
     let status = get_status(repo_path).await?;
     ensure_no_active_conflict(&status, "integrate branches")?;
+
+    if status.branch != dst {
+        let wt_list = crate::worktrees::list_worktrees(repo_path).await?;
+        let main_wt = std::path::PathBuf::from(&wt_list.main_repo_path);
+        if crate::worktrees::normalize_win_key(&main_wt) != crate::worktrees::normalize_win_key(repo_path) {
+            return integrate_in_worktree(&main_wt, &src, &dst, mode, strategy, true).await;
+        }
+    }
+
     let (blocked, did_stash) = prepare_dirty_tree(repo_path, &status, strategy).await?;
     if let Some(outcome) = blocked {
         return Ok(outcome);
@@ -219,6 +228,7 @@ async fn integrate_in_worktree(
     dst: &str,
     mode: IntegrationMode,
     strategy: DirtyStrategy,
+    ensure_checkout: bool,
 ) -> Result<GuardedOpOutcome> {
     let wt_clean = crate::worktrees::clean_win_path(target_wt);
     let wt_name = target_wt
@@ -232,6 +242,15 @@ async fn integrate_in_worktree(
         outcome.target_repo_path = Some(wt_clean.clone());
         outcome.dirty_repo_path = Some(wt_clean);
         return Ok(outcome);
+    }
+
+    if ensure_checkout && status.branch != dst {
+        if let Err(err) = checkout_branch(target_wt, dst).await {
+            if did_stash {
+                let _ = stash_pop(target_wt).await;
+            }
+            return Err(err);
+        }
     }
 
     let mut op_res = match execute_mode(target_wt, src, dst, mode).await {

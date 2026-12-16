@@ -12,6 +12,7 @@ import type {
   RepoStatus,
 } from '../types';
 import { isProtectedBranch } from '../utils/fileHelpers';
+import { normalizeWinPath } from '../utils/repoOptions';
 import { MODE_STORAGE_KEY, VALID_MODES } from './useRepoData';
 import type { RefreshOptions } from './useRepoData';
 
@@ -179,15 +180,23 @@ export function useIntegrationFlow(params: FlowParams) {
       } else {
         setDirtyPrompt(null);
         lastFetchAtRef.current = Date.now();
-        if (res.op_result?.has_conflicts && res.target_repo_path && onSelectRepo) {
-          onSelectRepo(res.target_repo_path);
+        const nextRepo = res.target_repo_path;
+        const switchedRepo = Boolean(
+          nextRepo && onSelectRepo && normalizeWinPath(nextRepo) !== normalizeWinPath(selectedRepo),
+        );
+        if (res.op_result?.has_conflicts && nextRepo && onSelectRepo) {
+          onSelectRepo(nextRepo);
           setError(res.op_result.message);
         } else {
           setNotice(res.op_result?.message || `${getModeLabel(integrationMode)}: ${source} → ${target}`);
-          await Promise.all([
-            refreshRepoData(selectedRepo),
-            onWorktreesChanged ? onWorktreesChanged(selectedRepo) : Promise.resolve(),
-          ]);
+          if (switchedRepo && nextRepo && onSelectRepo) {
+            onSelectRepo(nextRepo);
+          } else {
+            await Promise.all([
+              refreshRepoData(selectedRepo),
+              onWorktreesChanged ? onWorktreesChanged(selectedRepo) : Promise.resolve(),
+            ]);
+          }
         }
       }
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
