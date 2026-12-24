@@ -51,6 +51,7 @@ pub async fn run_git_raw(repo_path: &Path, args: &[&str], timeout_secs: u64) -> 
     configure_git_command(&mut cmd);
 
     let child = cmd.spawn()?;
+    let _job = child.id().and_then(crate::win_job::assign_child_to_kill_on_drop_job);
     let output = timeout(Duration::from_secs(timeout_secs), child.wait_with_output())
         .await
         .map_err(|_| CoreError::Timeout(timeout_secs, args.join(" ")))??;
