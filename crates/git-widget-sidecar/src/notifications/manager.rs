@@ -19,7 +19,8 @@ use std::{
 };
 use tokio::sync::{Mutex, RwLock, Semaphore};
 
-const MAX_CONCURRENT_FETCHES: usize = 4;
+const MAX_CONCURRENT_FETCHES: usize = 2;
+const STARTUP_POLL_DELAY_SECS: u64 = 5;
 const ACTIVE_POLL_INTERVAL_SECS: u64 = 45;
 const BACKGROUND_POLL_INTERVAL_SECS: u64 = 240;
 const BACKOFF_STEPS_SECS: [i64; 3] = [300, 900, 3600]; // 5m -> 15m -> 60m
@@ -159,12 +160,15 @@ impl NotificationManager {
 
     async fn poll_repo_inner(&self, repo: &RepoInfo, cfg: &ScannerConfig, run_gc: bool) -> bool {
         let path = Path::new(&repo.path);
-        let Some(remote) = resolve_notification_remote(path, None).await else {
+        if !has_config_remote_fast(path) {
             return true;
-        };
+        }
         let _permit = match self.semaphore.acquire().await {
             Ok(p) => p,
             Err(_) => return false,
+        };
+        let Some(remote) = resolve_notification_remote(path, None).await else {
+            return true;
         };
         if fetch_notification_refs(path, &remote, &cfg.notification_ref_namespace, DEFAULT_POLL_TIMEOUT_SECS)
             .await
@@ -191,20 +195,24 @@ impl NotificationManager {
         true
     }
 
-    /// Polls a batch of repos with `Semaphore(4)` concurrency and rebuilds aggregated snapshot + toasts.
+    /// Polls a batch of repos with bounded concurrency (`MAX_CONCURRENT_FETCHES = 2`),
+    /// deduplicating linked worktrees first, and rebuilds aggregated snapshot + toasts.
     pub async fn poll_repos_now(
         self: &Arc<Self>,
         repos: &[RepoInfo],
         cfg: &ScannerConfig,
         run_gc: bool,
     ) {
+        let deduped = dedupe_poll_repos(repos);
         let mut join_set = tokio::task::JoinSet::new();
-        for repo in repos {
+        for repo in deduped {
+            while join_set.len() >= MAX_CONCURRENT_FETCHES {
+                let _ = join_set.join_next().await;
+            }
             let mgr = Arc::clone(self);
-            let r = repo.clone();
             let cfg_clone = cfg.clone();
             join_set.spawn(async move {
-                mgr.poll_single_repo(&r, &cfg_clone, true, run_gc).await;
+                mgr.poll_single_repo(&repo, &cfg_clone, true, run_gc).await;
             });
         }
         while join_set.join_next().await.is_some() {}
@@ -246,11 +254,12 @@ impl NotificationManager {
         *self.snapshot.write().await = snap;
     }
 
-    /// Spawns background Tokio loops: initial startup scan + 45s active repo + 240s background repos with TTL GC.
+    /// Spawns background Tokio loops: grace delay + 45s active repo + 240s background repos with TTL GC.
     pub fn spawn_background_poller(self: Arc<Self>, config: Arc<RwLock<ScannerConfig>>) {
         let mgr_bg = Arc::clone(&self);
         let cfg_bg = Arc::clone(&config);
         tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(STARTUP_POLL_DELAY_SECS)).await;
             let mut first = true;
             loop {
                 let cfg = cfg_bg.read().await.clone();
@@ -292,5 +301,126 @@ impl NotificationManager {
                 }
             }
         });
+    }
+}
+
+fn normalize_repo_key(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches(['\\', '/']);
+    #[cfg(windows)]
+    {
+        trimmed.replace('/', "\\").to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        trimmed.to_string()
+    }
+}
+
+/// Deduplicates linked worktrees sharing the same main repository so each repository
+/// is fetched at most once per poll cycle. Prefers the non-worktree main repo entry.
+pub fn dedupe_poll_repos(repos: &[RepoInfo]) -> Vec<RepoInfo> {
+    let mut index_by_key: HashMap<String, usize> = HashMap::new();
+    let mut out: Vec<RepoInfo> = Vec::new();
+    for repo in repos {
+        let raw_key = if repo.is_worktree {
+            repo.main_repo_path.as_deref().unwrap_or(&repo.path)
+        } else {
+            &repo.path
+        };
+        let key = normalize_repo_key(raw_key);
+        if let Some(&idx) = index_by_key.get(&key) {
+            // Prefer the non-worktree main repository entry over a linked worktree.
+            if out[idx].is_worktree && !repo.is_worktree {
+                out[idx] = repo.clone();
+            }
+        } else {
+            index_by_key.insert(key, out.len());
+            out.push(repo.clone());
+        }
+    }
+    out
+}
+
+/// Fast local check (0ms, no git.exe spawn) for whether `.git/config` declares any remote
+/// or `[include]` section. Returns `true` when uncertain (e.g. worktree `.git` file).
+pub fn has_config_remote_fast(repo_path: &Path) -> bool {
+    let dot_git = repo_path.join(".git");
+    if !dot_git.is_dir() {
+        return true;
+    }
+    let Ok(cfg_text) = std::fs::read_to_string(dot_git.join("config")) else {
+        return true;
+    };
+    cfg_text.lines().any(|line| {
+        let t = line.trim_start().to_ascii_lowercase();
+        t.starts_with("[remote \"") || t.starts_with("[include")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{dedupe_poll_repos, has_config_remote_fast};
+    use git_widget_core::scanner::RepoInfo;
+    use std::process::Command;
+
+    #[test]
+    fn dedupes_worktrees_preferring_main_repo() {
+        let repos = vec![
+            RepoInfo {
+                name: "app-wt-a".into(),
+                path: r"C:\Projects\app-wt-a".into(),
+                is_worktree: true,
+                main_repo_path: Some(r"C:\Projects\app".into()),
+            },
+            RepoInfo {
+                name: "app".into(),
+                path: r"C:\Projects\app".into(),
+                is_worktree: false,
+                main_repo_path: None,
+            },
+            RepoInfo {
+                name: "app-wt-b".into(),
+                path: r"c:\projects\app-wt-b".into(),
+                is_worktree: true,
+                main_repo_path: Some(r"c:\projects\app".into()),
+            },
+            RepoInfo {
+                name: "solo-wt".into(),
+                path: r"C:\Projects\solo-wt".into(),
+                is_worktree: true,
+                main_repo_path: Some(r"C:\Other\solo".into()),
+            },
+        ];
+
+        let deduped = dedupe_poll_repos(&repos);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped[0].path, r"C:\Projects\app");
+        assert!(!deduped[0].is_worktree);
+        assert_eq!(deduped[1].path, r"C:\Projects\solo-wt");
+    }
+
+    #[test]
+    fn fast_remote_check_skips_repos_without_remotes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let status = Command::new("git")
+            .args(["-C", tmp.path().to_str().unwrap(), "init", "-b", "main"])
+            .output()
+            .unwrap();
+        assert!(status.status.success());
+        assert!(!has_config_remote_fast(tmp.path()));
+
+        let status = Command::new("git")
+            .args([
+                "-C",
+                tmp.path().to_str().unwrap(),
+                "remote",
+                "add",
+                "origin",
+                "https://example.com/repo.git",
+            ])
+            .output()
+            .unwrap();
+        assert!(status.status.success());
+        assert!(has_config_remote_fast(tmp.path()));
     }
 }
