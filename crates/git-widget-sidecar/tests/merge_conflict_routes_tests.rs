@@ -55,6 +55,7 @@ fn make_state() -> Arc<AppState> {
         config: Arc::new(RwLock::new(ScannerConfig::default())),
         serve_port: Some(41234),
         port_file: None,
+        watch_parent_pid: None,
         update: Arc::new(UpdateManager::new_for_tests(
             "http://127.0.0.1:0",
             vec![],

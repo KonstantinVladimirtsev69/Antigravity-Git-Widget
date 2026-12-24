@@ -28,7 +28,7 @@
 
     const child = spawn(
       sidecarExe,
-      ['--serve', '--port', '0', '--port-file', portFile],
+      ['--serve', '--port', '0', '--port-file', portFile, '--watch-parent', String(process.pid)],
       {
         stdio: 'ignore',
         windowsHide: true,

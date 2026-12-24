@@ -16,6 +16,7 @@ pub mod git_routes;
 pub mod graph_routes;
 pub mod integrate_routes;
 pub mod notifications;
+pub mod parent_watch;
 pub mod routes;
 pub mod self_update;
 pub mod update_routes;

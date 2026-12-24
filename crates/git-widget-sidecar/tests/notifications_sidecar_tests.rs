@@ -184,6 +184,7 @@ fn make_test_app_state(root: &Path, store_path: std::path::PathBuf, toast: Arc<d
         config: Arc::new(RwLock::new(cfg)),
         serve_port: None,
         port_file: None,
+        watch_parent_pid: None,
         update: Arc::new(UpdateManager::new()),
         clone: Arc::new(CloneManager::new()),
         notifications: Arc::new(NotificationManager::with_deps(store_path, toast)),

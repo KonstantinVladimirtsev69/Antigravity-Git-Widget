@@ -180,6 +180,7 @@ pub fn run_self_update(
     parent_pid: u32,
     serve_port: Option<u16>,
     port_file: Option<&Path>,
+    watch_parent: Option<u32>,
     ag_dir_override: Option<&Path>,
     t3_dir_override: Option<&Path>,
 ) -> Result<(), String> {
@@ -230,6 +231,9 @@ pub fn run_self_update(
         cmd.args(["--serve", "--port", &port.to_string()]);
         if let Some(pf) = port_file {
             cmd.arg("--port-file").arg(pf);
+        }
+        if let Some(wp) = watch_parent {
+            cmd.args(["--watch-parent", &wp.to_string()]);
         }
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())

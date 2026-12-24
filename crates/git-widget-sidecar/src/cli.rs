@@ -14,6 +14,7 @@ pub enum CliMode {
     Serve {
         port: u16,
         port_file: Option<PathBuf>,
+        watch_parent: Option<u32>,
     },
     Install {
         target: Option<InstallTarget>,
@@ -32,6 +33,7 @@ pub enum CliMode {
         parent_pid: u32,
         serve_port: Option<u16>,
         port_file: Option<PathBuf>,
+        watch_parent: Option<u32>,
         ag_dir: Option<PathBuf>,
         t3_local_dir: Option<PathBuf>,
     },
@@ -73,6 +75,7 @@ pub fn parse_cli_args(args: &[String], has_antigravity_port_env: bool) -> Result
     let mut port: Option<u16> = None;
     let mut port_file: Option<PathBuf> = None;
     let mut parent_pid: Option<u32> = None;
+    let mut watch_parent: Option<u32> = None;
     let mut serve_port: Option<u16> = None;
     let mut ag_dir: Option<PathBuf> = None;
     let mut t3_local_dir: Option<PathBuf> = None;
@@ -100,6 +103,12 @@ pub fn parse_cli_args(args: &[String], has_antigravity_port_env: bool) -> Result
                     "--parent-pid",
                 )?);
             }
+            "--watch-parent" => {
+                watch_parent = Some(parse_num(
+                    &next_value(args, &mut i, "--watch-parent")?,
+                    "--watch-parent",
+                )?);
+            }
             "--serve-port" => {
                 serve_port = Some(parse_num(
                     &next_value(args, &mut i, "--serve-port")?,
@@ -125,6 +134,12 @@ pub fn parse_cli_args(args: &[String], has_antigravity_port_env: bool) -> Result
             other if other.starts_with("--parent-pid=") => {
                 parent_pid = Some(parse_num(&other["--parent-pid=".len()..], "--parent-pid")?);
             }
+            other if other.starts_with("--watch-parent=") => {
+                watch_parent = Some(parse_num(
+                    &other["--watch-parent=".len()..],
+                    "--watch-parent",
+                )?);
+            }
             other if other.starts_with("--serve-port=") => {
                 serve_port = Some(parse_num(&other["--serve-port=".len()..], "--serve-port")?);
             }
@@ -146,6 +161,7 @@ pub fn parse_cli_args(args: &[String], has_antigravity_port_env: bool) -> Result
             parent_pid: pid,
             serve_port,
             port_file,
+            watch_parent,
             ag_dir,
             t3_local_dir,
         });
@@ -163,6 +179,7 @@ pub fn parse_cli_args(args: &[String], has_antigravity_port_env: bool) -> Result
         return Ok(CliMode::Serve {
             port: port.unwrap_or(39871),
             port_file,
+            watch_parent,
         });
     }
     if is_install || !has_antigravity_port_env {
@@ -181,5 +198,49 @@ pub fn parse_cli_args(args: &[String], has_antigravity_port_env: bool) -> Result
     Ok(CliMode::Serve {
         port: port.unwrap_or(env_port),
         port_file,
+        watch_parent,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_cli_args, CliMode};
+
+    #[test]
+    fn parses_watch_parent_in_serve_and_self_update_modes() {
+        let serve: Vec<String> = vec![
+            "bin".into(),
+            "--serve".into(),
+            "--port".into(),
+            "0".into(),
+            "--watch-parent".into(),
+            "54321".into(),
+        ];
+        assert_eq!(
+            parse_cli_args(&serve, false).unwrap(),
+            CliMode::Serve {
+                port: 0,
+                port_file: None,
+                watch_parent: Some(54321),
+            }
+        );
+
+        let upd: Vec<String> = vec![
+            "bin".into(),
+            "--self-update".into(),
+            "--parent-pid=111".into(),
+            "--watch-parent=222".into(),
+        ];
+        assert_eq!(
+            parse_cli_args(&upd, false).unwrap(),
+            CliMode::SelfUpdate {
+                parent_pid: 111,
+                serve_port: None,
+                port_file: None,
+                watch_parent: Some(222),
+                ag_dir: None,
+                t3_local_dir: None,
+            }
+        );
+    }
 }

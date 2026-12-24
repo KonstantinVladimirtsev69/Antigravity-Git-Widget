@@ -48,6 +48,7 @@ fn parses_self_update_cli_flags_and_requires_parent_pid() {
             parent_pid: 1234,
             serve_port: Some(45123),
             port_file: Some(PathBuf::from(r"C:\t\p.txt")),
+            watch_parent: None,
             ag_dir: None,
             t3_local_dir: None,
         }
@@ -68,6 +69,7 @@ fn parses_self_update_cli_flags_and_requires_parent_pid() {
             parent_pid: 9876,
             serve_port: Some(8080),
             port_file: Some(PathBuf::from(r"C:\t\q.txt")),
+            watch_parent: None,
             ag_dir: Some(PathBuf::from(r"C:\ag")),
             t3_local_dir: Some(PathBuf::from(r"C:\t3")),
         }
@@ -126,6 +128,7 @@ fn run_self_update_updates_both_hosts_and_preserves_app_asar() {
         u32::MAX - 1,
         None,
         None,
+        None,
         Some(&empty_ag),
         Some(&empty_t3),
     );
@@ -157,6 +160,7 @@ fn run_self_update_updates_both_hosts_and_preserves_app_asar() {
     run_self_update(
         Some(&new_exe),
         u32::MAX - 1,
+        None,
         None,
         None,
         Some(&ag_dir),
