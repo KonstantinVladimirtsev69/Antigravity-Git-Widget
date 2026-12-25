@@ -5,6 +5,19 @@ All notable changes to **Antigravity Git Widget** will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-25
+
+### Fixed
+- **Orphan Sidecar Prevention (`parent_watch`, `cli`, `main`, `self_update`, `t3-loader.cjs`)**:
+  - Added a 0%-CPU Win32 parent-PID watchdog (`WaitForSingleObject(INFINITE)` with PID-reuse creation-time validation) so `git-widget-sidecar.exe` exits automatically when Antigravity (`language_server.exe`) or T3 Code restarts or terminates unexpectedly.
+  - Propagated `--watch-parent <pid>` across `t3-loader.cjs`, `AppState`, and `--self-update` relaunches, with fallback to `t3-sidecar-<pid>.port` and immediate parent PID under `ANTIGRAVITY_SIDECAR_WEB_PORT` while preserving standalone `--serve` usage.
+  - Replaced `eprintln!` with non-panicking raw `stderr` writes in the watchdog exit path so a closed host `stderr` pipe (`BrokenPipe`) never unwinds the watchdog thread before `process::exit(0)`.
+- **Git Subprocess Tree Cleanup (`git-widget-core::win_job`, `git_cli`, `notifications::git_exec`)**:
+  - Attached every spawned `git` process on Windows to a `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` Win32 Job Object (`ChildJobGuard`) so timeouts and cancellations terminate the entire descendant tree (`mingw64\bin\git.exe`, `ssh.exe`, `conhost.exe`) instead of only the outer `cmd\git.exe` wrapper.
+- **Notification Polling Concurrency & Worktree Deduplication (`NotificationManager`)**:
+  - Lowered `MAX_CONCURRENT_FETCHES` from `4` to `2`, added a `5s` startup grace delay, moved `resolve_notification_remote` inside the semaphore permit, and bounded `JoinSet` task fan-out to `MAX_CONCURRENT_FETCHES`.
+  - Deduplicated linked worktrees per main repository (`dedupe_poll_repos`, preferring the main repository entry) and added a 0ms `.git/config` remote pre-check (`has_config_remote_fast`) to skip local-only repositories without spawning `git remote`.
+
 ## [0.6.0] - 2026-12-17
 
 ### Added
