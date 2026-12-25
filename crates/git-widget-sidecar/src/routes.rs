@@ -33,6 +33,7 @@ pub struct AppState {
     pub config: Arc<RwLock<ScannerConfig>>,
     pub serve_port: Option<u16>,
     pub port_file: Option<PathBuf>,
+    pub watch_parent_pid: Option<u32>,
     pub update: Arc<UpdateManager>,
     pub clone: Arc<CloneManager>,
     pub notifications: Arc<NotificationManager>,

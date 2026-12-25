@@ -179,6 +179,7 @@ fn make_state(
         })),
         serve_port: Some(41234),
         port_file: None,
+        watch_parent_pid: None,
         update: Arc::new(update_mgr),
         clone: Arc::new(CloneManager::new_for_tests()),
         notifications: Arc::new(git_widget_sidecar::notifications::NotificationManager::new()),

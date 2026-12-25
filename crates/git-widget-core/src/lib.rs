@@ -25,6 +25,7 @@ pub mod status_parser;
 pub mod sync;
 pub mod updater;
 pub mod validation;
+pub mod win_job;
 pub mod worktrees;
 
 pub use error::{CoreError, Result};

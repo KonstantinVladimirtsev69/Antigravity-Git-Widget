@@ -40,6 +40,7 @@ pub(crate) async fn run_git_notif_raw_env(
     cmd.creation_flags(0x0800_0000);
 
     let mut child = cmd.spawn()?;
+    let _job = child.id().and_then(crate::win_job::assign_child_to_kill_on_drop_job);
     if let Some(bytes) = stdin_bytes {
         if let Some(mut stdin) = child.stdin.take() {
             stdin.write_all(bytes).await?;

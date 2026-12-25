@@ -44,6 +44,7 @@ use git_widget_sidecar::{
         get_notifications_handler, poll_notifications_handler, send_notification_handler,
         NotificationManager,
     },
+    parent_watch,
     routes::{self, get_repos, init_config, post_config, status_handler, AppState},
     self_update, t3_installer, t3_watch, update_routes,
     worktree_routes::{
@@ -105,7 +106,22 @@ async fn bind_loopback(preferred: u16) -> TcpListener {
         .expect("failed to bind loopback address 127.0.0.1")
 }
 
-async fn run_server(port: u16, port_file: Option<PathBuf>, is_serve_mode: bool) {
+async fn run_server(
+    port: u16,
+    port_file: Option<PathBuf>,
+    watch_parent: Option<u32>,
+    has_ag_env: bool,
+    is_serve_mode: bool,
+) {
+    let resolved_watch_parent = parent_watch::resolve_watch_parent_pid(
+        watch_parent,
+        has_ag_env,
+        port_file.as_deref(),
+    );
+    if let Some(pid) = resolved_watch_parent {
+        parent_watch::spawn_parent_watchdog(pid, watch_parent.is_none());
+    }
+
     self_update::cleanup_stale_update_dirs();
     tokio::task::spawn_blocking(|| {
         let _ = t3_installer::ensure_t3_patched(None);
@@ -125,6 +141,7 @@ async fn run_server(port: u16, port_file: Option<PathBuf>, is_serve_mode: bool) 
         config,
         serve_port: if is_serve_mode { Some(addr.port()) } else { None },
         port_file: port_file.clone(),
+        watch_parent_pid: resolved_watch_parent,
         update: Arc::new(UpdateManager::new()),
         clone: Arc::new(CloneManager::new()),
         notifications,
@@ -238,7 +255,11 @@ async fn main() {
         || !has_ag_env;
 
     match mode {
-        CliMode::Serve { port, port_file } => run_server(port, port_file, is_serve_mode).await,
+        CliMode::Serve {
+            port,
+            port_file,
+            watch_parent,
+        } => run_server(port, port_file, watch_parent, has_ag_env, is_serve_mode).await,
         CliMode::Install {
             target,
             t3_dir,
@@ -278,6 +299,7 @@ async fn main() {
             parent_pid,
             serve_port,
             port_file,
+            watch_parent,
             ag_dir,
             t3_local_dir,
         } => {
@@ -286,6 +308,7 @@ async fn main() {
                 parent_pid,
                 serve_port,
                 port_file.as_deref(),
+                watch_parent,
                 ag_dir.as_deref(),
                 t3_local_dir.as_deref(),
             ) {

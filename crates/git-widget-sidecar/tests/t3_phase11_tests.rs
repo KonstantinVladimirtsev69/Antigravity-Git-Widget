@@ -146,6 +146,7 @@ fn parses_t3_install_uninstall_ensure_and_serve_cli_flags() {
         CliMode::Serve {
             port: 0,
             port_file: Some(PathBuf::from(r"C:\Temp\port.txt")),
+            watch_parent: None,
         }
     );
 }

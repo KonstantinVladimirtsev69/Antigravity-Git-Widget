@@ -283,6 +283,7 @@ async fn run_install_pipeline(st: Arc<AppState>) {
         cmd.args(["--self-update", "--parent-pid", &std::process::id().to_string()]);
         if let Some(port) = st.serve_port { cmd.args(["--serve-port", &port.to_string()]); }
         if let Some(pf) = st.port_file.as_ref() { cmd.arg("--port-file").arg(pf); }
+        if let Some(wp) = st.watch_parent_pid { cmd.args(["--watch-parent", &wp.to_string()]); }
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);

@@ -77,6 +77,7 @@ fn make_state(ui_token: Option<&str>) -> Arc<AppState> {
         })),
         serve_port: None,
         port_file: None,
+        watch_parent_pid: None,
         update: Arc::new(UpdateManager::new()),
         clone: Arc::new(CloneManager::new()),
         notifications: Arc::new(NotificationManager::new()),
