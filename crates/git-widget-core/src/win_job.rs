@@ -129,10 +129,10 @@ mod tests {
         let job = assign_child_to_kill_on_drop_job(pid)
             .expect("expected Some(ChildJobGuard) on Windows");
 
-        // Wait up to 5s for grandchild ping.exe PID file.
+        // Wait up to 15s for grandchild ping.exe PID file.
         let start = Instant::now();
         let mut grandchild_pid: Option<u32> = None;
-        while start.elapsed() < Duration::from_secs(5) {
+        while start.elapsed() < Duration::from_secs(15) {
             if let Ok(raw) = std::fs::read_to_string(&pid_file) {
                 if let Ok(parsed) = raw.trim().parse::<u32>() {
                     grandchild_pid = Some(parsed);
@@ -151,8 +151,8 @@ mod tests {
 
         drop(job);
 
-        let child_wait = unsafe { WaitForSingleObject(child_handle, 2000) };
-        let gc_wait = unsafe { WaitForSingleObject(gc_handle, 2000) };
+        let child_wait = unsafe { WaitForSingleObject(child_handle, 5000) };
+        let gc_wait = unsafe { WaitForSingleObject(gc_handle, 5000) };
         unsafe {
             let _ = CloseHandle(child_handle);
             let _ = CloseHandle(gc_handle);

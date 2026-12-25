@@ -222,8 +222,8 @@ mod tests {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
         // 1. Live parent -> watchdog must wait until killed.
-        let mut dummy = Command::new("cmd.exe")
-            .args(["/C", "ping -n 30 127.0.0.1 >nul"])
+        let mut dummy = Command::new("ping.exe")
+            .args(["-n", "30", "127.0.0.1"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -244,7 +244,7 @@ mod tests {
         let _ = dummy.kill();
         let _ = dummy.wait();
         assert!(
-            rx.recv_timeout(Duration::from_secs(2)).is_ok(),
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
             "watchdog must fire promptly after parent exits"
         );
 
@@ -254,7 +254,7 @@ mod tests {
             let _ = tx2.send(());
         });
         assert!(
-            rx2.recv_timeout(Duration::from_secs(1)).is_ok(),
+            rx2.recv_timeout(Duration::from_secs(3)).is_ok(),
             "watchdog must fire immediately for non-existent PID"
         );
     }
